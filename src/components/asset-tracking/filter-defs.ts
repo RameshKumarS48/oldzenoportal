@@ -14,13 +14,6 @@ export const IMMOBILIZATION_OPTIONS = [
 export const CONNECTIVITY_OPTIONS = ["All", "Online", "Offline", "GpsOffline", "CloudOffline"];
 export const STATUS_OPTIONS = ["All", "active", "new", "test", "used"];
 export const AGREEMENTS_OPTIONS = ["All", ...OVERALL_STATUSES];
-export const TENANT_OPTIONS = [
-  "All", "None",
-  "fleet/greenwheels", "fleet/mkopa",
-  "retail/4g", "retail/cash", "retail/fortune", "retail/safari_customer",
-  "retail/tireproz", "retail/tugende", "retail/watu", "retail/zeno_captive",
-  "zeno-internal/demo_bikes", "zeno-internal/pd_bikes", "zeno-internal/test_bike",
-];
 export const STORE_CODE_OPTIONS = [
   "All",
   "ke-jgo-mkp", "ke-nbo-grw-hq", "ke-nbo-jgo-mkp", "ke-nbo-mbsa-wtu",
@@ -74,13 +67,16 @@ export function valueLabel(f: FilterState, id: FilterId): string {
   return f[id];
 }
 
-/** Options for a dropdown filter. Firmware options come from the vehicles, as before. */
-export function optionsFor(id: SelectKey, vehicles: AssetVehicle[]): string[] {
+/**
+ * Options for a dropdown filter. Firmware options come from the vehicles, as
+ * before; tenants come from the Partners tab (`useBikeTenantOptions`).
+ */
+export function optionsFor(id: SelectKey, vehicles: AssetVehicle[], tenants: string[]): string[] {
   switch (id) {
     case "status": return STATUS_OPTIONS;
     case "connectivity": return CONNECTIVITY_OPTIONS;
     case "immobilization": return IMMOBILIZATION_OPTIONS;
-    case "tenant": return TENANT_OPTIONS;
+    case "tenant": return ["All", "None", ...tenants];
     case "storeCode": return STORE_CODE_OPTIONS;
     case "agreements": return AGREEMENTS_OPTIONS;
     case "vcu": return getUnique(vehicles, "vcuFirmware");

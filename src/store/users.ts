@@ -50,7 +50,7 @@ export const useUsersStore = create<UsersState>()(
           users: [
             ...s.users,
             {
-              id: `u-${Date.now()}`,
+              id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               name: data.name,
               email: data.email,
               role: data.role,
@@ -107,7 +107,7 @@ export const useUsersStore = create<UsersState>()(
         const pendingInvite = get().invites.find((i) => i.email.toLowerCase() === email.toLowerCase());
 
         const newUser: AppUser = {
-          id: `u-${Date.now()}`,
+          id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: name.trim(),
           email,
           role: role as UserRole,

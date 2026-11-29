@@ -11,7 +11,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useAccess } from "@/lib/access";
 import { useAuthStore } from "@/store/auth";
 import { useDashboardsStore } from "@/store/dome-dashboards";
-import { REGISTRY_SEED } from "@/lib/dashboards/registry-seed";
+import { REGISTRY_SEED, withPartners } from "@/lib/dashboards/registry-seed";
+import { usePartnersStore } from "@/store/partners";
 import { cardRecords, getRecord } from "@/lib/dashboards/registry";
 import { runQuery, type QueryContext, type Result } from "@/lib/dashboards/query";
 import { canSee, type Actor } from "@/lib/dashboards/rules";
@@ -31,7 +32,11 @@ export function useHydrated(): boolean {
   return useSyncExternalStore(noop, () => true, () => false);
 }
 
-export const useRegistry = (): Registry => REGISTRY_SEED;
+/** The sample registry, with Partner / Tenant values taken from the Partners tab. */
+export function useRegistry(): Registry {
+  const partners = usePartnersStore((s) => s.partners);
+  return useMemo(() => withPartners(REGISTRY_SEED, partners.map((p) => p.name)), [partners]);
+}
 
 export function useMe(): Me {
   const user = useAuthStore((s) => s.user);

@@ -9,7 +9,10 @@ import type { Field, Link, NamedMetric, RecordType, Registry } from "./types";
 
 const REGIONS = ["Nairobi", "Nyeri", "Nanyuki", "Mombasa", "Kisumu", "Nakuru", "Kampala"];
 const COUNTRIES = ["Kenya", "Uganda", "India"];
+/** Sample partner names. The live list comes from the Partners tab, see `withPartners`. */
 const PARTNERS = ["Watu", "Greenwheels", "M-KOPA", "4G Capital", "Fortune", "Zeno Finance", "Cash"];
+/** Sellers that aren't partners, kept next to the Partners tab's names. */
+const NON_PARTNER_SELLERS = ["Zeno Finance", "Cash"];
 const ZONES = ["1A", "1B", "2A", "2B", "3A", "3B"];
 const STATIONS = [
   "BS0012 Mavuno Garage", "BS0031 Westlands Hub", "BS0043 Ngong Road", "BS0007 Kasarani Hub", "BS0019 Thika Road Mall",
@@ -177,3 +180,18 @@ const METRICS: NamedMetric[] = [
 ];
 
 export const REGISTRY_SEED: Registry = { records: RECORDS, metrics: METRICS };
+
+/**
+ * The registry with every Partner / Tenant field listing the partners from the
+ * Partners tab, so a partner added there can be filtered and split by at once.
+ */
+export function withPartners(registry: Registry, partnerNames: string[]): Registry {
+  const values = [...partnerNames, ...NON_PARTNER_SELLERS.filter((n) => !partnerNames.includes(n))];
+  return {
+    ...registry,
+    records: registry.records.map((r) => ({
+      ...r,
+      fields: r.fields.map((f) => (f.values === PARTNERS ? { ...f, values } : f)),
+    })),
+  };
+}

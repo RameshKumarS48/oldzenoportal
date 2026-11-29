@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AppUser } from "@/lib/mock/users";
-import { useUsersStore } from "@/store/users";
+import { partnerSignIn } from "@/lib/partners/signin";
 import { createSessionToken } from "@/lib/auth-utils";
 
 interface AuthState {
@@ -41,8 +41,9 @@ export const useAuthStore = create<AuthState>()(
       setHasHydrated: (v) => set({ _hasHydrated: v }),
 
       loginWithOtp: async (email: string) => {
-        const users = useUsersStore.getState().users;
-        const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+        const access = partnerSignIn(email, { create: true });
+        if (access.error) return { success: false, error: access.error };
+        const user = access.user;
 
         // These were already checked when the code was issued; re-checking keeps
         // the store safe to call directly and covers a user deactivated mid-flow.

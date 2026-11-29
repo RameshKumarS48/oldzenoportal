@@ -22,7 +22,7 @@ export function EditUserModal({
   onClose: () => void;
 }) {
   const updateUser = useUsersStore((s) => s.updateUser);
-  const tenants = useTenantOptions();
+  const tenants = useTenantOptions(); // inactive partners stay listed (marked) so an existing user keeps theirs
 
   const [name, setName] = useState("");
   const [role, setRole] = useState<UserRole>("partner_user");

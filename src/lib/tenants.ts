@@ -2,6 +2,7 @@
 
 import { usePartnersStore } from "@/store/partners";
 import { INTERNAL_TENANT } from "@/lib/mock/users";
+import { bikeTenants } from "@/lib/partners/rules";
 
 export interface TenantOption {
   id: string;
@@ -13,12 +14,24 @@ export interface TenantOption {
  * the partners store (it isn't a partner), so it's prepended here rather than
  * seeded into partner data that other screens read.
  */
-export function useTenantOptions(): TenantOption[] {
+export function useTenantOptions({ includeInactive = true }: { includeInactive?: boolean } = {}): TenantOption[] {
   const partners = usePartnersStore((s) => s.partners);
   return [
     { id: INTERNAL_TENANT, label: "Zeno (internal)" },
-    ...partners.map((p) => ({ id: p.id, label: p.name })),
+    ...partners
+      .filter((p) => includeInactive || p.status === "active")
+      .map((p) => ({ id: p.id, label: p.status === "active" ? p.name : `${p.name} (inactive)` })),
   ];
+}
+
+/**
+ * Bike tenants ("fleet/greenwheels", "retail/watu", …) for every tenant list in
+ * the Portal: Vehicle Tracking and Scanner Provisioning filters, and the tenant
+ * a bike is assigned to. Adding a partner adds its tenant everywhere at once.
+ */
+export function useBikeTenantOptions({ includeInactive }: { includeInactive: boolean }): string[] {
+  const partners = usePartnersStore((s) => s.partners);
+  return bikeTenants(partners, { includeInactive });
 }
 
 /** Resolve a tenant id to its display label, falling back to the raw id. */

@@ -8,6 +8,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { toast } from "@/store/toast";
+import { useBikeTenantOptions } from "@/lib/tenants";
 import {
   useScannerProvisioningStore,
   SYNC_STATUSES,
@@ -24,12 +25,6 @@ import {
 const STORE_CODES = [
   "ke-nbo-zhq", "ke-nbo-grw-hq", "ke-nbo-mkp", "ke-nbo-mbsa-wtu",
   "ke-jgo-mkp", "ke-nrm-zgs", "ke-nyk-zhq", "ke-nyr-ctr-zhb", "ke-tmu-zgs",
-];
-const TENANTS = [
-  "", "fleet/greenwheels", "fleet/mkopa",
-  "retail/4g", "retail/cash", "retail/fortune", "retail/safari_customer",
-  "retail/tireproz", "retail/tugende", "retail/watu", "retail/zeno_captive",
-  "zeno-internal/demo_bikes", "zeno-internal/pd_bikes", "zeno-internal/test_bike",
 ];
 
 // Human titles per action; the two Add-Entry options are customer_onboard + bring_up.
@@ -138,6 +133,10 @@ export function ActionFormModal({
   editing: ScannerAction | null;
 }) {
   const addAction = useScannerProvisioningStore((s) => s.addAction);
+  // Same list the scanner app offers when a bike is assigned to a tenant: active
+  // partners from the Partners tab plus Zeno's own tenants. An edited record keeps
+  // its tenant even if that partner has since been deactivated.
+  const activeTenants = useBikeTenantOptions({ includeInactive: false });
   const updateAction = useScannerProvisioningStore((s) => s.updateAction);
   const customerForVin = useScannerProvisioningStore((s) => s.customerForVin);
   const bikeForPhone = useScannerProvisioningStore((s) => s.bikeForPhone);
@@ -466,7 +465,7 @@ export function ActionFormModal({
                 onChange={(e) => set("tenant", e.target.value)}
                 className={inputCls}
               >
-                {TENANTS.map((t) => (
+                {["", ...activeTenants, ...(form.tenant && !activeTenants.includes(form.tenant) ? [form.tenant] : [])].map((t) => (
                   <option key={t || "none"} value={t}>{t || "None"}</option>
                 ))}
               </select>

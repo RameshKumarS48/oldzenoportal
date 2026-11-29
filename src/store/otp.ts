@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { useUsersStore } from "@/store/users";
+import { partnerSignIn } from "@/lib/partners/signin";
 
 /**
  * Email + OTP sign-in.
@@ -69,21 +69,19 @@ export const useOtpStore = create<OtpState>()((set, get) => ({
     const trimmed = email.trim();
     if (!trimmed) return { ok: false, error: "Enter your email address." };
 
-    const user = useUsersStore
-      .getState()
-      .users.find((u) => u.email.toLowerCase() === trimmed.toLowerCase());
-
-    if (!user) {
-      return { ok: false, error: "No account found with that email address." };
-    }
-    if (user.status === "inactive") {
+    // Partner people can be allowed in by domain or extra email (Partners tab)
+    // before they have an account; the account is made once the code checks out.
+    const access = partnerSignIn(trimmed, { create: false });
+    if (access.error) return { ok: false, error: access.error };
+    const user = access.user;
+    if (user?.status === "inactive") {
       return { ok: false, error: "Your account is inactive. Contact an administrator." };
     }
 
     const now = Date.now();
     set({
       challenge: {
-        email: user.email,
+        email: user?.email ?? trimmed.toLowerCase(),
         code: sixDigits(),
         issuedAt: now,
         expiresAt: now + CODE_TTL_MS,

@@ -2,6 +2,7 @@
 
 import { Field, SelectField } from "@/components/ui/FilterControls";
 import { ChevronDown } from "lucide-react";
+import { useBikeTenantOptions } from "@/lib/tenants";
 import { DateRangeFilter } from "@/components/swap-transactions/DateRangeFilter";
 import {
   useScannerProvisioningStore,
@@ -17,13 +18,6 @@ const STORE_CODE_OPTIONS = [
   "ke-nbo-mkp", "ke-nbo-zhq", "ke-nrm-zgs", "ke-nyk-zhq",
   "ke-nyr-ctr-zhb", "ke-tmu-zgs",
 ];
-const TENANT_OPTIONS = [
-  "All", "None",
-  "fleet/greenwheels", "fleet/mkopa",
-  "retail/4g", "retail/cash", "retail/fortune", "retail/safari_customer",
-  "retail/tireproz", "retail/tugende", "retail/watu", "retail/zeno_captive",
-  "zeno-internal/demo_bikes", "zeno-internal/pd_bikes", "zeno-internal/test_bike",
-];
 const CREDENTIAL_OPTIONS = ["All", "Zeno", "Partner"];
 const BIKE_STATE_OPTIONS = ["All", "new", "active", "test", "used"];
 const SOURCE_OPTIONS = ["All", "scanner_app", "portal"];
@@ -32,6 +26,8 @@ export function FilterBar() {
   const filters = useScannerProvisioningStore((s) => s.filters);
   const setFilter = useScannerProvisioningStore((s) => s.setFilter);
   const resetFilters = useScannerProvisioningStore((s) => s.resetFilters);
+  // Tenants come from the Partners tab, so a new partner shows up here at once.
+  const tenantOptions = ["All", "None", ...useBikeTenantOptions({ includeInactive: true })];
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
@@ -62,7 +58,7 @@ export function FilterBar() {
         <SelectField
           label="Tenant"
           value={filters.tenant}
-          options={TENANT_OPTIONS}
+          options={tenantOptions}
           onChange={(v) => setFilter("tenant", v)}
         />
         <SelectField

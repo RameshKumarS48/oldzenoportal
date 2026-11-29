@@ -11,6 +11,7 @@ import {
 } from "./filter-defs";
 import { CAPTION, ToolbarPopover, type DismissReason } from "./ToolbarPopover";
 import { useCanSeeAgreements } from "./agreement-access";
+import { useBikeTenantOptions } from "@/lib/tenants";
 
 const SELECT_KEYS: SelectKey[] = ["status", "connectivity", "immobilization", "tenant", "storeCode", "agreements", "vcu", "zeConnect", "evcc"];
 
@@ -76,6 +77,7 @@ export function FiltersPopover({
   const filters = useAssetTrackingStore((s) => s.filters);
   const setFilter = useAssetTrackingStore((s) => s.setFilter);
   const vehicles = useAssetTrackingStore((s) => s.vehicles);
+  const tenants = useBikeTenantOptions({ includeInactive: true });
   const canSeeAgreements = useCanSeeAgreements();
 
   // Mounted only while open, so the draft starts from the filters as they are now.
@@ -93,7 +95,7 @@ export function FiltersPopover({
 
   const select = (id: SelectKey, label: string, span: string) => (
     <div data-filter={id} className={span}>
-      <SelectField label={label} value={draft[id]} options={optionsFor(id, vehicles)} onChange={(v) => set(id, v)} />
+      <SelectField label={label} value={draft[id]} options={optionsFor(id, vehicles, tenants)} onChange={(v) => set(id, v)} />
     </div>
   );
 

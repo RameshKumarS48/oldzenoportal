@@ -11,17 +11,13 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/lib/access";
 import type { AccessModule } from "@/lib/access";
 import { useAuthStore } from "@/store/auth";
-import { isZenoAdmin } from "@/lib/mock/users";
 
 /**
  * Dome's tabs, in order, each gated by the module that governs it. Swap Audit
  * is the session-level view behind Swap Transactions, so it shares `swap_info`
  * rather than introducing a sixth module.
- *
- * Partners has no access module: its pages sit behind `AdminGuard`, so the tab
- * is shown with the same rule (`adminOnly`: Super Admin and Internal User).
  */
-const NAV: { href: string; label: string; icon: LucideIcon; module?: AccessModule; adminOnly?: boolean }[] = [
+const NAV: { href: string; label: string; icon: LucideIcon; module?: AccessModule }[] = [
   { href: "/dashboards",           label: "Dashboards",                icon: LayoutDashboard, module: "dashboards" },
   { href: "/vehicle-tracking",       label: "Vehicle Tracking",            icon: Grid3X3,        module: "vehicle" },
   { href: "/battery-tracking",     label: "Battery Tracking",          icon: BatteryCharging, module: "vehicle" },
@@ -31,7 +27,7 @@ const NAV: { href: string; label: string; icon: LucideIcon; module?: AccessModul
   { href: "/wallet-transactions",  label: "Wallet Transactions",       icon: Wallet,         module: "wallet_info" },
   { href: "/swap-station-pricing", label: "Swap Station Pricing",      icon: Tags,           module: "pricing" },
   { href: "/zeno-charging",        label: "Zeno Charging Network",     icon: PlugZap,        module: "charging" },
-  { href: "/partners",             label: "Partners",                  icon: Building2,      adminOnly: true },
+  { href: "/partners",             label: "Partners",                  icon: Building2,      module: "partners" },
   { href: "/users",                label: "User Management",           icon: Users,          module: "user_management" },
 ];
 
@@ -41,11 +37,8 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const { canView } = useAccess();
   const logout = useAuthStore((s) => s.logout);
-  const role = useAuthStore((s) => s.user?.role);
 
-  const visible = NAV.filter(
-    (item) => (!item.module || canView(item.module)) && (!item.adminOnly || isZenoAdmin(role))
-  );
+  const visible = NAV.filter((item) => !item.module || canView(item.module));
 
   const handleLogout = () => {
     logout();
