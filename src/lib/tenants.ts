@@ -15,13 +15,11 @@ export interface TenantOption {
  * the partners store (it isn't a partner), so it's prepended here rather than
  * seeded into partner data that other screens read.
  */
-export function useTenantOptions({ includeInactive = true }: { includeInactive?: boolean } = {}): TenantOption[] {
+export function useTenantOptions(): TenantOption[] {
   const partners = usePartnersStore((s) => s.partners);
   return [
     { id: INTERNAL_TENANT, label: "Zeno (internal)" },
-    ...partners
-      .filter((p) => includeInactive || p.status === "active")
-      .map((p) => ({ id: p.id, label: p.status === "active" ? p.name : `${p.name} (inactive)` })),
+    ...partners.map((p) => ({ id: p.id, label: p.name })),
   ];
 }
 
@@ -31,10 +29,10 @@ export function useTenantOptions({ includeInactive = true }: { includeInactive?:
  * a bike is assigned to. Adding a partner adds its tenant everywhere at once.
  * Partner users get their own tenant only.
  */
-export function useBikeTenantOptions({ includeInactive }: { includeInactive: boolean }): string[] {
+export function useBikeTenantOptions(): string[] {
   const partners = usePartnersStore((s) => s.partners);
   const scope = useBikeScope();
-  const all = bikeTenants(partners, { includeInactive });
+  const all = bikeTenants(partners);
   // A partner user only ever works with their own tenant.
   return scope ? all.filter(scope.allows) : all;
 }

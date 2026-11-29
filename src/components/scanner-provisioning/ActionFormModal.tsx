@@ -135,10 +135,10 @@ export function ActionFormModal({
   editing: ScannerAction | null;
 }) {
   const addAction = useScannerProvisioningStore((s) => s.addAction);
-  // Same list the scanner app offers when a bike is assigned to a tenant: active
-  // partners from the Partners tab plus Zeno's own tenants. An edited record keeps
-  // its tenant even if that partner has since been deactivated.
-  const activeTenants = useBikeTenantOptions({ includeInactive: false });
+  // Same list the scanner app offers when a bike is assigned to a tenant: every
+  // partner from the Partners tab plus Zeno's own tenants. An edited record keeps
+  // its tenant even if it's no longer in the list.
+  const activeTenants = useBikeTenantOptions();
   // Partner users work on their own bikes only: their tenant is preset and is the only choice.
   const scope = useBikeScope();
   const getByVin = useAssetTrackingStore((s) => s.getByVin);

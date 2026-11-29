@@ -116,7 +116,7 @@ export function CustomerFormModal({ mode, open, onClose, onSubmit, initialValues
     onClose();
   };
 
-  const activePartners = partners.filter((p) => p.status === "active");
+  const activePartners = partners;
 
   return (
     <Modal open={open} onClose={onClose} title={title}>

@@ -77,7 +77,7 @@ export function FiltersPopover({
   const filters = useAssetTrackingStore((s) => s.filters);
   const setFilter = useAssetTrackingStore((s) => s.setFilter);
   const vehicles = useAssetTrackingStore((s) => s.vehicles);
-  const tenants = useBikeTenantOptions({ includeInactive: true });
+  const tenants = useBikeTenantOptions();
   const canSeeAgreements = useCanSeeAgreements();
 
   // Mounted only while open, so the draft starts from the filters as they are now.

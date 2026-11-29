@@ -1,3 +1,5 @@
+import type { CountryCode } from "@/lib/pricing/country";
+
 /**
  * A Zeno partner, as the Partners tab records it. This record is what replaces
  * the backend permissions file engineering used to edit for every new partner:
@@ -14,6 +16,10 @@ export type PartnerApp = "portal" | "scanner";
 /** Partner-side roles: External Admin or External Viewer. */
 export type PartnerRole = "partner_super_admin" | "partner_user";
 
+/**
+ * Never stored: a partner is Active while at least one bike is assigned to it
+ * and Inactive while none is (see `partnerStatus`).
+ */
 export type PartnerStatus = "active" | "inactive";
 
 /** One email allowed in on top of the domain rule, e.g. a Gmail address. */
@@ -26,9 +32,9 @@ export interface AllowedEmail {
 
 export interface PartnerPromo {
   enabled: boolean;
-  /** KES of promo points a new customer of this partner gets. */
+  /** Promo points a new customer of this partner gets, in the partner country's currency. */
   amount: number;
-  /** KES of referral bonus for this partner's customers. */
+  /** Referral bonus for this partner's customers, in the same currency. */
   referralBonus: number;
 }
 
@@ -36,6 +42,8 @@ export interface Partner {
   id: string;
   name: string;
   kind: PartnerKind;
+  /** Where the partner operates. Sets the currency of its promo points (Kenya KES, Uganda UGX). */
+  country: CountryCode;
   /** Anyone with an email on this domain may sign in, with `defaultDomainRole`. */
   emailDomain: string;
   defaultDomainRole: PartnerRole;
@@ -46,13 +54,12 @@ export interface Partner {
   promo: PartnerPromo;
   /** The bike tenant suffix, e.g. "greenwheels" in "fleet/greenwheels". Fixed once saved. */
   tenantKey: string;
-  status: PartnerStatus;
   createdAt: string;
   createdBy: string;
 }
 
-/** What the add form collects; the store fills in id, status and dates. */
-export type PartnerInput = Omit<Partner, "id" | "status" | "createdAt" | "createdBy">;
+/** What the add form collects; the store fills in the id and dates. */
+export type PartnerInput = Omit<Partner, "id" | "createdAt" | "createdBy">;
 
 export const KIND_LABELS: Record<PartnerKind, string> = { fleet: "Fleet", retail: "Retail" };
 export const APP_LABELS: Record<PartnerApp, string> = { portal: "Portal", scanner: "Scanner app" };

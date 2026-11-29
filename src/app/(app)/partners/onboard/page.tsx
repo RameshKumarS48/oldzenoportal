@@ -13,15 +13,16 @@ import { useAuthStore } from "@/store/auth";
 import { usePartnersStore } from "@/store/partners";
 import { useUsersStore } from "@/store/users";
 import { DEFAULT_PROMO_RULES } from "@/store/promo-rules";
-import { hasErrors, normDomain, outsideDomain, suggestTenantKey, validatePartner } from "@/lib/partners/rules";
+import { fmtMoney, hasErrors, normDomain, outsideDomain, suggestTenantKey, validatePartner } from "@/lib/partners/rules";
+import { COUNTRIES, DEFAULT_COUNTRY, type CountryCode } from "@/lib/pricing/country";
 import type { PartnerErrors } from "@/lib/partners/rules";
 import { APP_LABELS, KIND_LABELS, PARTNER_ROLE_LABELS } from "@/lib/partners/types";
 import type { PartnerApp, PartnerInput, PartnerKind, PartnerRole } from "@/lib/partners/types";
-import { ExtraEmailRows, RoleSelect, errCls, fmtKes, hintCls, inputCls, labelCls, useInternalEmails } from "@/components/partners/bits";
+import { CountrySelect, ExtraEmailRows, RoleSelect, errCls, hintCls, inputCls, labelCls, useInternalEmails } from "@/components/partners/bits";
 
 type StepId = "partner" | "access" | "promo" | "review";
 const STEPS: { id: StepId; title: string; hint: string; keys: (keyof PartnerErrors)[] }[] = [
-  { id: "partner", title: "Partner", hint: "Who they are and which email domain to whitelist.", keys: ["name", "kind", "emailDomain", "tenantKey"] },
+  { id: "partner", title: "Partner", hint: "Who they are and which email domain to whitelist.", keys: ["name", "kind", "country", "emailDomain", "tenantKey"] },
   { id: "access", title: "Access", hint: "Which apps they get and who can sign in.", keys: ["apps", "adminEmail", "extraEmails"] },
   { id: "promo", title: "Promo points", hint: "Whether promo points apply to this partner's customers.", keys: ["promo", "amount", "referralBonus"] },
   { id: "review", title: "Review", hint: "Check everything, then add the partner.", keys: [] },
@@ -35,6 +36,7 @@ const KIND_HELP: Record<PartnerKind, string> = {
 interface FormState {
   name: string;
   kind: PartnerKind | "";
+  country: CountryCode;
   emailDomain: string;
   tenantKey: string;
   apps: PartnerApp[];
@@ -47,7 +49,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
-  name: "", kind: "", emailDomain: "", tenantKey: "",
+  name: "", kind: "", country: DEFAULT_COUNTRY, emailDomain: "", tenantKey: "",
   apps: ["portal"], adminEmail: "", extras: [], defaultDomainRole: "partner_user",
   promoEnabled: false,
   amount: String(DEFAULT_PROMO_RULES.partnerPromo),
@@ -86,6 +88,7 @@ function AddPartner() {
   const input: PartnerInput = useMemo(() => ({
     name: f.name,
     kind: (f.kind || "fleet") as PartnerKind,
+    country: f.country,
     emailDomain: f.emailDomain,
     tenantKey: f.tenantKey,
     apps: f.apps,
@@ -194,6 +197,12 @@ function AddPartner() {
                   {shown("kind") && <p className={errCls}>{shown("kind")}</p>}
                 </fieldset>
                 <div>
+                  <label htmlFor="p-country" className={labelCls}>Country</label>
+                  <CountrySelect id="p-country" value={f.country} onChange={(c) => set("country", c)} />
+                  <p className={hintCls}>Promo points are in {COUNTRIES[f.country].currency}.</p>
+                </div>
+                <div className="hidden sm:block" />
+                <div>
                   <label htmlFor="p-domain" className={labelCls}>Email domain to whitelist</label>
                   <input id="p-domain" value={f.emailDomain} placeholder="greenwheels.africa"
                     onChange={(e) => set("emailDomain", e.target.value)} onBlur={() => { set("emailDomain", normDomain(f.emailDomain)); touch("emailDomain"); }}
@@ -255,12 +264,12 @@ function AddPartner() {
                 {f.promoEnabled && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label htmlFor="p-amount" className={labelCls}>Promo amount (KES)</label>
+                      <label htmlFor="p-amount" className={labelCls}>Promo amount ({COUNTRIES[f.country].currency})</label>
                       <input id="p-amount" inputMode="numeric" value={f.amount} onChange={(e) => set("amount", e.target.value)} onBlur={() => touch("amount")} className={cn(inputCls, shown("amount") && "border-red-300")} />
                       {shown("amount") ? <p className={errCls}>{shown("amount")}</p> : <p className={hintCls}>Given once to each new customer.</p>}
                     </div>
                     <div>
-                      <label htmlFor="p-ref" className={labelCls}>Referral bonus (KES)</label>
+                      <label htmlFor="p-ref" className={labelCls}>Referral bonus ({COUNTRIES[f.country].currency})</label>
                       <input id="p-ref" inputMode="numeric" value={f.referralBonus} onChange={(e) => set("referralBonus", e.target.value)} onBlur={() => touch("referralBonus")} className={cn(inputCls, shown("referralBonus") && "border-red-300")} />
                       {shown("referralBonus") && <p className={errCls}>{shown("referralBonus")}</p>}
                     </div>
@@ -285,7 +294,7 @@ function AddPartner() {
                   </div>
                 )}
                 <ReviewRow label="Partner" onEdit={() => goTo(0)}>
-                  {f.name || "–"} · {f.kind ? KIND_LABELS[f.kind] : "type not chosen"} · @{normDomain(f.emailDomain) || "–"} · tenant {f.kind || "?"}/{f.tenantKey || "–"}
+                  {f.name || "–"} · {f.kind ? KIND_LABELS[f.kind] : "type not chosen"} · {COUNTRIES[f.country].name} · @{normDomain(f.emailDomain) || "–"} · tenant {f.kind || "?"}/{f.tenantKey || "–"}
                 </ReviewRow>
                 <ReviewRow label="Apps" onEdit={() => goTo(1)}>{f.apps.map((a) => APP_LABELS[a]).join(" + ") || "None"}</ReviewRow>
                 <ReviewRow label="Who can sign in" onEdit={() => goTo(1)}>
@@ -296,7 +305,7 @@ function AddPartner() {
                   </ul>
                 </ReviewRow>
                 <ReviewRow label="Promo points" onEdit={() => goTo(2)}>
-                  {f.promoEnabled ? `${fmtKes(Number(f.amount || 0))} promo · ${fmtKes(Number(f.referralBonus || 0))} referral bonus` : "Off"}
+                  {f.promoEnabled ? `${fmtMoney(Number(f.amount || 0), f.country)} promo · ${fmtMoney(Number(f.referralBonus || 0), f.country)} referral bonus` : "Off"}
                 </ReviewRow>
               </div>
             )}

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MailPlus, Plus, Search } from "lucide-react";
+import { AlertTriangle, MailPlus, Plus, Search } from "lucide-react";
 import { Topbar } from "@/components/layout/Topbar";
 import { Button } from "@/components/ui/button";
 import { AccessGuard } from "@/components/ui/AccessGuard";
@@ -13,10 +13,11 @@ import { useAccess } from "@/lib/access";
 import { useAuthStore } from "@/store/auth";
 import { usePartnersStore } from "@/store/partners";
 import { useAssetTrackingStore } from "@/store/asset-tracking";
-import { namedEmails, partnerStats } from "@/lib/partners/rules";
+import { checkCounts, namedEmails, partnerStats, partnerStatus } from "@/lib/partners/rules";
 import { KIND_LABELS } from "@/lib/partners/types";
 import type { Partner } from "@/lib/partners/types";
-import { AddEmailModal, AppChips, KindBadge, StatusBadge, promoText } from "@/components/partners/bits";
+import { AddEmailModal, AppChips, KindBadge, StatusBadge, promoCell } from "@/components/partners/bits";
+import { COUNTRIES } from "@/lib/pricing/country";
 
 const selectCls = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 focus:outline-none";
 
@@ -45,10 +46,13 @@ function PartnersList() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return partners
-      .filter((p) => (!kind || p.kind === kind) && (!status || p.status === status))
-      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.emailDomain.includes(q) || namedEmails(p).some((e) => e.includes(q)))
-      .map((p) => ({ p, ...partnerStats(p, vehicles) }))
-      .sort((a, b) => Number(a.p.status !== "active") - Number(b.p.status !== "active") || a.p.name.localeCompare(b.p.name));
+      .map((p) => {
+        const stats = partnerStats(p, vehicles);
+        return { p, ...stats, status: partnerStatus(stats), countProblem: checkCounts(stats) };
+      })
+      .filter((r) => (!kind || r.p.kind === kind) && (!status || r.status === status))
+      .filter(({ p }) => !q || p.name.toLowerCase().includes(q) || p.emailDomain.includes(q) || namedEmails(p).some((e) => e.includes(q)))
+      .sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active") || a.p.name.localeCompare(b.p.name));
   }, [partners, vehicles, search, kind, status]);
 
   const filtered = search || kind || status;
@@ -81,8 +85,8 @@ function PartnersList() {
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status" className={selectCls}>
             <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
+            <option value="active">Active (has bikes)</option>
+            <option value="inactive">Inactive (no bikes)</option>
           </select>
           {filtered && <ClearFiltersButton onClick={() => { setSearch(""); setKind(""); setStatus(""); }} />}
         </div>
@@ -98,30 +102,38 @@ function PartnersList() {
           <table className="w-full text-xs">
             <thead className="border-b border-slate-200">
               <tr>
-                {["Partner", "Type", "Admin email", "Bikes", "Customers", "Apps", "Promo points", "Status", ""].map((h, i) => (
-                  <th key={i} className={`px-4 py-2.5 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400 ${h === "Bikes" || h === "Customers" ? "text-right" : ""}`}>{h}</th>
+                {["Partner", "Type", "Country", "Admin email", "Bikes", "Customers", "Apps", "Promo", "Referral bonus", "Status", ""].map((h, i) => (
+                  <th key={i} className={`whitespace-nowrap ${h ? "px-3" : "w-8 pl-0 pr-2"} py-2.5 text-left text-[10px] font-bold uppercase tracking-wider text-slate-400 ${["Bikes", "Customers", "Promo", "Referral bonus"].includes(h) ? "text-right" : ""}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 && (
-                <tr><td colSpan={9} className="py-10 text-center text-slate-400">{filtered ? "No partners match these filters." : "No partners yet."}</td></tr>
+                <tr><td colSpan={11} className="py-10 text-center text-slate-400">{filtered ? "No partners match these filters." : "No partners yet."}</td></tr>
               )}
-              {rows.map(({ p, bikes, customers }) => (
+              {rows.map(({ p, bikes, customers, status: rowStatus, countProblem }) => (
                 <tr key={p.id} onClick={() => router.push(`/partners/${p.id}`)} className="group cursor-pointer hover:bg-slate-50">
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <Link href={`/partners/${p.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold text-slate-700 hover:underline">{p.name}</Link>
                     <div className="text-[11px] text-slate-400">@{p.emailDomain}</div>
                   </td>
-                  <td className="px-4 py-3"><KindBadge kind={p.kind} /></td>
-                  <td className="whitespace-nowrap px-4 py-3 text-slate-600">{p.adminEmail}</td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums text-slate-700">{bikes}</td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums text-slate-700">{customers}</td>
-                  <td className="px-4 py-3"><AppChips apps={p.apps} /></td>
-                  <td className="px-4 py-3 text-slate-600">{promoText(p.promo)}</td>
-                  <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
-                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                    {writer && p.status === "active" && (
+                  <td className="px-3 py-3"><KindBadge kind={p.kind} /></td>
+                  <td className="px-3 py-3 text-slate-600">{COUNTRIES[p.country].name}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-slate-600">{p.adminEmail}</td>
+                  <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-700">{bikes}</td>
+                  <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                    {countProblem ? (
+                      <span title={countProblem} className="inline-flex items-center gap-1 text-red-600">
+                        <AlertTriangle className="h-3.5 w-3.5" aria-label={countProblem} /> {customers}
+                      </span>
+                    ) : customers}
+                  </td>
+                  <td className="px-3 py-3"><AppChips apps={p.apps} short /></td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600">{promoCell(p, "amount")}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600">{promoCell(p, "referralBonus")}</td>
+                  <td className="px-3 py-3"><StatusBadge status={rowStatus} /></td>
+                  <td className="w-8 py-3 pl-0 pr-2 text-right" onClick={(e) => e.stopPropagation()}>
+                    {writer && (
                       <button type="button" onClick={() => setEmailFor(p)} title="Allow an email" aria-label={`Allow an email for ${p.name}`}
                         className="rounded p-1 text-slate-400 opacity-0 hover:bg-slate-100 hover:text-slate-700 focus:opacity-100 group-hover:opacity-100">
                         <MailPlus className="h-4 w-4" />

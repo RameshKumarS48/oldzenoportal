@@ -4,7 +4,7 @@
  */
 import { PARTNER_SEED } from "../src/lib/partners/seed";
 import {
-  bikeTenants, checkApps, checkDomain, checkEmail, checkName, checkPromo, checkTenantKey, hasErrors,
+  bikeTenants, checkApps, checkCounts, checkCountry, checkDomain, checkEmail, checkName, checkPromo, checkTenantKey, hasErrors, partnerStatus,
   normDomain, partnerForTenant, partnerStats, tenantMatches, resolvePartnerAccess, suggestTenantKey, validatePartner,
 } from "../src/lib/partners/rules";
 import { FIXED_BIKE_TENANTS, tenantOf, type Partner, type PartnerInput } from "../src/lib/partners/types";
@@ -16,7 +16,7 @@ const internal = ["willie@zeno.earth", "admin@zenomoto.com"];
 const ctx = (over: Partial<Parameters<typeof checkEmail>[1]> = {}) => ({ partners: P, ownEmails: [], internalEmails: internal, ...over });
 
 const good: PartnerInput = {
-  name: "Test Wheels", kind: "fleet", emailDomain: "testwheels.africa", defaultDomainRole: "partner_user",
+  name: "Test Wheels", kind: "fleet", country: "KE", emailDomain: "testwheels.africa", defaultDomainRole: "partner_user",
   adminEmail: "boss@testwheels.africa", extraEmails: [{ email: "rider.ops@gmail.com", role: "partner_user", addedAt: "", addedBy: "" }],
   apps: ["portal"], promo: { enabled: true, amount: 2000, referralBonus: 1000 }, tenantKey: "testwheels",
 };
@@ -71,30 +71,35 @@ check("at least one app", !!checkApps([]));
 check("scanner only is fine", !checkApps(["scanner"]));
 
 // Promo.
-check("promo off needs nothing", Object.keys(checkPromo({ enabled: false, amount: -5, referralBonus: 0 })).length === 0);
-check("promo negative refused", !!checkPromo({ enabled: true, amount: -1, referralBonus: 0 }).amount);
-check("promo decimal refused", !!checkPromo({ enabled: true, amount: 10.5, referralBonus: 0 }).amount);
-check("promo over max refused", !!checkPromo({ enabled: true, amount: 100_001, referralBonus: 0 }).amount);
-check("promo both zero refused", !!checkPromo({ enabled: true, amount: 0, referralBonus: 0 }).promo);
-check("promo referral only is fine", Object.keys(checkPromo({ enabled: true, amount: 0, referralBonus: 500 })).length === 0);
+check("promo off needs nothing", Object.keys(checkPromo({ enabled: false, amount: -5, referralBonus: 0 }, "KE")).length === 0);
+check("promo negative refused", !!checkPromo({ enabled: true, amount: -1, referralBonus: 0 }, "KE").amount);
+check("promo decimal refused", !!checkPromo({ enabled: true, amount: 10.5, referralBonus: 0 }, "KE").amount);
+check("promo over KES max refused", !!checkPromo({ enabled: true, amount: 100_001, referralBonus: 0 }, "KE").amount);
+check("same amount fine in UGX", !checkPromo({ enabled: true, amount: 100_001, referralBonus: 0 }, "UG").amount);
+check("promo over UGX max refused", !!checkPromo({ enabled: true, amount: 3_000_001, referralBonus: 0 }, "UG").amount);
+check("promo both zero refused", !!checkPromo({ enabled: true, amount: 0, referralBonus: 0 }, "KE").promo);
+check("promo referral only is fine", Object.keys(checkPromo({ enabled: true, amount: 0, referralBonus: 500 }, "KE")).length === 0);
+
+// Country.
+check("country required", !!checkCountry(""));
+check("unknown country refused", !!checkCountry("TZ"));
+check("Kenya and Uganda accepted", !checkCountry("KE") && !checkCountry("UG"));
+check("form flags a missing country", !!validatePartner({ ...good, country: "" as "KE" }, P, internal).country);
 
 // Sign-in.
-const withTest: Partner[] = [...P, { ...good, id: "testwheels", status: "active", createdAt: "", createdBy: "" }];
+const withTest: Partner[] = [...P, { ...good, id: "testwheels", createdAt: "", createdBy: "" }];
 const r = (e: string, ps = withTest) => resolvePartnerAccess(e, ps);
 check("admin email → Admin", (() => { const a = r("BOSS@testwheels.africa"); return !!a && a.ok && a.role === "partner_super_admin" && a.via === "admin"; })());
 check("domain → default role", (() => { const a = r("anyone@testwheels.africa"); return !!a && a.ok && a.role === "partner_user" && a.via === "domain"; })());
 check("gmail extra → its role", (() => { const a = r("rider.ops@gmail.com"); return !!a && a.ok && a.via === "extra"; })());
 check("extra beats domain", (() => { const a = r("lilian.w@watu.co.ke"); return !!a && a.ok && a.role === "partner_super_admin" && a.via === "extra"; })());
 check("unknown gmail → null", r("stranger@gmail.com") === null);
-check("inactive partner refused", (() => { const a = r("anyone@testwheels.africa", withTest.map((p) => p.id === "testwheels" ? { ...p, status: "inactive" } : p)); return !!a && !a.ok; })());
+check("partner with no bikes can still sign in", (() => { const a = r("anyone@testwheels.africa"); return !!a && a.ok; })());
 check("scanner-only partner refused for Portal", (() => { const a = r("fleet@fortuneauto.ke"); return !!a && !a.ok; })());
 
 // Tenants.
-check("new partner tenant listed", bikeTenants(withTest, { includeInactive: false }).includes("fleet/testwheels"));
-check("fixed tenants always listed", FIXED_BIKE_TENANTS.every((t) => bikeTenants([], { includeInactive: false }).includes(t)));
-const inactive = withTest.map((p) => p.id === "testwheels" ? { ...p, status: "inactive" as const } : p);
-check("inactive partner hidden from assignment", !bikeTenants(inactive, { includeInactive: false }).includes("fleet/testwheels"));
-check("inactive partner kept in filters", bikeTenants(inactive, { includeInactive: true }).includes("fleet/testwheels"));
+check("new partner (no bikes yet) tenant listed", bikeTenants(withTest).includes("fleet/testwheels"));
+check("fixed tenants always listed", FIXED_BIKE_TENANTS.every((t) => bikeTenants([]).includes(t)));
 check("tenant → partner", partnerForTenant("fleet/greenwheels", P)?.id === "gw");
 check("wholesale counts as fleet", partnerForTenant("wholesale/mkopa", P)?.id === "mkopa");
 check("kind must match tenant prefix", partnerForTenant("retail/greenwheels", P) === undefined);
@@ -116,6 +121,13 @@ const s = partnerStats(P[0], [
 ]);
 check("bikes counted by tenant", s.bikes === 3);
 check("customers are distinct, blanks skipped", s.customers === 1);
+
+// Status follows bikes; customers never outnumber bikes.
+check("no bikes → Inactive", partnerStatus({ bikes: 0 }) === "inactive");
+check("one bike → Active", partnerStatus({ bikes: 1 }) === "active");
+check("more customers than bikes flagged", !!checkCounts({ bikes: 2, customers: 3 }));
+check("equal counts fine", !checkCounts({ bikes: 3, customers: 3 }));
+check("more bikes than customers fine", !checkCounts({ bikes: 4, customers: 1 }));
 
 if (failures.length) {
   console.error(`✗ ${failures.length} failed:\n  - ${failures.join("\n  - ")}`);

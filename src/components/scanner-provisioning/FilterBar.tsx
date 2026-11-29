@@ -27,7 +27,7 @@ export function FilterBar() {
   const setFilter = useScannerProvisioningStore((s) => s.setFilter);
   const resetFilters = useScannerProvisioningStore((s) => s.resetFilters);
   // Tenants come from the Partners tab, so a new partner shows up here at once.
-  const tenantOptions = ["All", "None", ...useBikeTenantOptions({ includeInactive: true })];
+  const tenantOptions = ["All", "None", ...useBikeTenantOptions()];
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">

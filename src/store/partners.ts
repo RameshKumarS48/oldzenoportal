@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { AllowedEmail, Partner, PartnerInput, PartnerRole, PartnerStatus } from "@/lib/partners/types";
+import type { AllowedEmail, Partner, PartnerInput, PartnerRole } from "@/lib/partners/types";
 import { normDomain, normEmail } from "@/lib/partners/rules";
 import { PARTNER_SEED } from "@/lib/partners/seed";
 
@@ -14,7 +14,6 @@ interface PartnersState {
   addPartner: (input: PartnerInput, by: string) => string;
   /** The tenant key never changes once saved: bikes and users point at it. */
   updatePartner: (id: string, patch: Partial<Omit<Partner, "id" | "tenantKey" | "createdAt" | "createdBy">>) => void;
-  setStatus: (id: string, status: PartnerStatus) => void;
   addEmail: (id: string, email: string, role: PartnerRole, by: string) => void;
   updateEmailRole: (id: string, email: string, role: PartnerRole) => void;
   removeEmail: (id: string, email: string) => void;
@@ -42,7 +41,7 @@ export const usePartnersStore = create<PartnersState>()(
         const partner: Partner = {
           ...clean,
           extraEmails: clean.extraEmails.map((e) => ({ ...e, addedAt: e.addedAt || today(), addedBy: e.addedBy || by })),
-          id, status: "active", createdAt: today(), createdBy: by,
+          id, createdAt: today(), createdBy: by,
         };
         set((s) => ({ partners: [...s.partners, partner] }));
         return id;
@@ -63,8 +62,6 @@ export const usePartnersStore = create<PartnersState>()(
           }),
         })),
 
-      setStatus: (id, status) =>
-        set((s) => ({ partners: s.partners.map((p) => (p.id === id ? { ...p, status } : p)) })),
 
       addEmail: (id, email, role, by) => {
         const entry: AllowedEmail = { email: normEmail(email), role, addedAt: today(), addedBy: by };
@@ -86,8 +83,16 @@ export const usePartnersStore = create<PartnersState>()(
     {
       name: "zeno-partners",
       // v1 was the old Zeno dashboard shape (vehicles assigned at onboarding). Start fresh from the seed.
-      version: 2,
-      migrate: () => ({ partners: PARTNER_SEED }),
+      // v3 added the country (earlier partners are in Kenya) and dropped the stored
+      // status: Active / Inactive now follows whether the partner has any bikes.
+      version: 3,
+      migrate: (persisted, version) => {
+        if (version < 2) return { partners: PARTNER_SEED };
+        type Stored = Partner & { status?: string };
+        const old: Stored[] = (persisted as { partners?: Stored[] } | undefined)?.partners ?? PARTNER_SEED;
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        return { partners: old.map(({ status, ...p }) => ({ ...p, country: p.country ?? "KE" })) };
+      },
     }
   )
 );

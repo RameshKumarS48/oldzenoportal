@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, MailPlus, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUpRight, MailPlus, Pencil, Trash2 } from "lucide-react";
 import { Topbar } from "@/components/layout/Topbar";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -16,10 +16,11 @@ import { useAuthStore } from "@/store/auth";
 import { usePartnersStore } from "@/store/partners";
 import { useUsersStore } from "@/store/users";
 import { useAssetTrackingStore } from "@/store/asset-tracking";
-import { checkApps, checkDomain, checkEmail, checkName, checkPromo, domainOf, normDomain, normEmail, partnerStats, tenantOf } from "@/lib/partners/rules";
+import { checkApps, checkCounts, checkCountry, checkDomain, checkEmail, checkName, checkPromo, domainOf, fmtMoney, normDomain, normEmail, partnerStats, partnerStatus, tenantOf } from "@/lib/partners/rules";
+import { COUNTRIES, type CountryCode } from "@/lib/pricing/country";
 import { APP_LABELS, KIND_LABELS, PARTNER_ROLE_LABELS } from "@/lib/partners/types";
 import type { Partner, PartnerApp, PartnerRole } from "@/lib/partners/types";
-import { AddEmailModal, KindBadge, RoleSelect, StatusBadge, errCls, fmtKes, hintCls, inputCls, labelCls, promoText, useInternalEmails } from "@/components/partners/bits";
+import { AddEmailModal, CountrySelect, KindBadge, RoleSelect, StatusBadge, errCls, hintCls, inputCls, labelCls, useInternalEmails } from "@/components/partners/bits";
 
 export default function PartnerDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -70,17 +71,18 @@ function PartnerDetail({ partner: p }: { partner: Partner }) {
   const writer = canWrite("partners");
   const me = useAuthStore((s) => s.user);
   const by = me?.name ?? "Zeno";
-  const { updatePartner, setStatus, updateEmailRole, removeEmail } = usePartnersStore();
+  const { updatePartner, updateEmailRole, removeEmail } = usePartnersStore();
   const vehicles = useAssetTrackingStore((s) => s.vehicles);
   const setFilter = useAssetTrackingStore((s) => s.setFilter);
   const sync = useUserSync(p);
   const stats = partnerStats(p, vehicles);
+  const status = partnerStatus(stats);
+  const countProblem = checkCounts(stats);
 
   const [editing, setEditing] = useState(false);
   const [editingPromo, setEditingPromo] = useState(false);
   const [addingEmail, setAddingEmail] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [toggling, setToggling] = useState(false);
 
   const toggleApp = (a: PartnerApp, on: boolean) => {
     const apps = on ? [...p.apps, a] : p.apps.filter((x) => x !== a);
@@ -97,22 +99,19 @@ function PartnerDetail({ partner: p }: { partner: Partner }) {
   return (
     <main className="flex-1 overflow-y-auto bg-zeno-bg p-6">
       <div className="mx-auto max-w-4xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/partners" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-700">
-            <ArrowLeft className="h-3.5 w-3.5" /> Partners
-          </Link>
-          {writer && (
-            <Button size="sm" variant={p.status === "active" ? "outline" : "teal"} onClick={() => setToggling(true)}>
-              {p.status === "active" ? "Deactivate" : "Reactivate"}
-            </Button>
-          )}
-        </div>
+        <Link href="/partners" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-700">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back
+        </Link>
 
         <Card title="Details" action={writer && <EditBtn onClick={() => setEditing(true)} label="Edit details" />}>
           <dl className="grid gap-4 p-5 sm:grid-cols-3">
             <Item label="Name">{p.name}</Item>
             <Item label="Type"><KindBadge kind={p.kind} /></Item>
-            <Item label="Status"><StatusBadge status={p.status} /></Item>
+            <Item label="Status">
+              <StatusBadge status={status} />
+              <span className="ml-2 text-xs text-slate-400">{status === "active" ? "Has bikes assigned" : "No bikes assigned yet"}</span>
+            </Item>
+            <Item label="Country">{COUNTRIES[p.country].name}</Item>
             <Item label="Bike tenant"><code className="text-xs">{tenantOf(p)}</code></Item>
             <Item label="Added">{new Date(p.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} by {p.createdBy}</Item>
           </dl>
@@ -127,9 +126,14 @@ function PartnerDetail({ partner: p }: { partner: Partner }) {
             <Item label="Bikes"><span className="text-xl font-semibold tabular-nums text-slate-800">{stats.bikes}</span></Item>
             <Item label="Customers"><span className="text-xl font-semibold tabular-nums text-slate-800">{stats.customers}</span></Item>
           </dl>
+          {countProblem && (
+            <p role="alert" className="flex items-start gap-2 border-t border-slate-100 px-5 py-2.5 text-xs text-red-700">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {countProblem}
+            </p>
+          )}
         </Card>
 
-        <Card title="Who can sign in" action={writer && p.status === "active" && (
+        <Card title="Who can sign in" action={writer && (
           <Button size="sm" variant="outline" onClick={() => setAddingEmail(true)}><MailPlus className="h-3.5 w-3.5" /> Allow an email</Button>
         )}>
           <table className="w-full text-sm">
@@ -183,7 +187,12 @@ function PartnerDetail({ partner: p }: { partner: Partner }) {
         </Card>
 
         <Card title="Promo points" action={writer && <EditBtn onClick={() => setEditingPromo(true)} label="Edit promo points" />}>
-          <p className="p-5 text-sm text-slate-700">{p.promo.enabled ? `Valid: ${promoText(p.promo)}` : "Not valid for this partner's customers."}</p>
+          {p.promo.enabled ? (
+            <dl className="grid gap-4 p-5 sm:grid-cols-3">
+              <Item label="Promo">{fmtMoney(p.promo.amount, p.country)}</Item>
+              <Item label="Referral bonus">{fmtMoney(p.promo.referralBonus, p.country)}</Item>
+            </dl>
+          ) : <p className="p-5 text-sm text-slate-700">Not valid for this partner&apos;s customers.</p>}
         </Card>
       </div>
 
@@ -196,13 +205,6 @@ function PartnerDetail({ partner: p }: { partner: Partner }) {
           ? <>{removing} stays able to sign in through the @{p.emailDomain} rule, as {PARTNER_ROLE_LABELS[p.defaultDomainRole]}.</>
           : <>{removing} won&apos;t be able to sign in for {p.name} any more. Their account is switched off.</>}
       </ConfirmModal>
-      <ConfirmModal open={toggling} title={p.status === "active" ? `Deactivate ${p.name}?` : `Reactivate ${p.name}?`} tone={p.status === "active" ? "danger" : "neutral"}
-        confirmLabel={p.status === "active" ? "Deactivate" : "Reactivate"} onClose={() => setToggling(false)}
-        onConfirm={() => { setStatus(p.id, p.status === "active" ? "inactive" : "active"); setToggling(false); toast.success(p.status === "active" ? `${p.name} deactivated` : `${p.name} reactivated`); }}>
-        {p.status === "active"
-          ? <>Nobody from {p.name} can sign in to the Portal or the Scanner app, and {tenantOf(p)} can&apos;t be picked for new bikes. Their {stats.bikes} bikes keep their tenant.</>
-          : <>Everyone on the allow-list can sign in again, and {tenantOf(p)} can be picked for bikes again.</>}
-      </ConfirmModal>
     </main>
   );
 }
@@ -214,18 +216,20 @@ function EditDetailsModal({ partner: p, onClose, onAdminChange }: { partner: Par
   const [name, setName] = useState(p.name);
   const [domain, setDomain] = useState(p.emailDomain);
   const [admin, setAdmin] = useState(p.adminEmail);
+  const [country, setCountry] = useState<CountryCode>(p.country);
   const [tried, setTried] = useState(false);
 
   const adminChanged = normEmail(admin) !== normEmail(p.adminEmail);
   const errors = {
     name: checkName(name, partners, p.id),
     domain: checkDomain(domain, partners, p.id),
+    country: checkCountry(country),
     admin: adminChanged ? checkEmail(admin, { partners, selfId: p.id, ownEmails: p.extraEmails.map((x) => x.email), internalEmails }) : null,
   };
   const save = () => {
     setTried(true);
-    if (errors.name || errors.domain || errors.admin) return;
-    updatePartner(p.id, { name, emailDomain: domain, adminEmail: admin });
+    if (errors.name || errors.domain || errors.admin || errors.country) return;
+    updatePartner(p.id, { name, emailDomain: domain, adminEmail: admin, country });
     if (adminChanged) onAdminChange(p.adminEmail, admin);
     toast.success("Partner updated");
     onClose();
@@ -238,6 +242,11 @@ function EditDetailsModal({ partner: p, onClose, onAdminChange }: { partner: Par
           <label htmlFor="e-name" className={labelCls}>Partner name</label>
           <input id="e-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
           {tried && errors.name ? <p className={errCls}>{errors.name}</p> : <p className={hintCls}>The new name shows everywhere the partner is listed.</p>}
+        </div>
+        <div>
+          <label htmlFor="e-country" className={labelCls}>Country</label>
+          <CountrySelect id="e-country" value={country} onChange={setCountry} />
+          {country !== p.country && p.promo.enabled && <p className={hintCls}>Promo amounts stay the same numbers, now in {COUNTRIES[country].currency}. Check them under Promo points.</p>}
         </div>
         <div>
           <label htmlFor="e-domain" className={labelCls}>Email domain</label>
@@ -270,7 +279,7 @@ function EditPromoModal({ partner: p, onClose }: { partner: Partner; onClose: ()
   const whole = (s: string) => /^\d+$/.test(s.trim());
   const promo = { enabled, amount: Number(amount || 0), referralBonus: Number(ref || 0) };
   const errors = {
-    ...checkPromo(promo),
+    ...checkPromo(promo, p.country),
     ...(enabled && !whole(amount) ? { amount: "Enter a whole number." } : {}),
     ...(enabled && !whole(ref) ? { referralBonus: "Enter a whole number." } : {}),
   };
@@ -278,7 +287,7 @@ function EditPromoModal({ partner: p, onClose }: { partner: Partner; onClose: ()
     setTried(true);
     if (Object.keys(errors).length) return;
     updatePartner(p.id, { promo });
-    toast.success("Promo points updated", enabled ? `${fmtKes(promo.amount)} promo · ${fmtKes(promo.referralBonus)} referral` : "Off");
+    toast.success("Promo points updated", enabled ? `${fmtMoney(promo.amount, p.country)} promo · ${fmtMoney(promo.referralBonus, p.country)} referral bonus` : "Off");
     onClose();
   };
   return (
@@ -291,12 +300,12 @@ function EditPromoModal({ partner: p, onClose }: { partner: Partner; onClose: ()
         {enabled && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="pr-amount" className={labelCls}>Promo amount (KES)</label>
+              <label htmlFor="pr-amount" className={labelCls}>Promo amount ({COUNTRIES[p.country].currency})</label>
               <input id="pr-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
               {tried && errors.amount && <p className={errCls}>{errors.amount}</p>}
             </div>
             <div>
-              <label htmlFor="pr-ref" className={labelCls}>Referral bonus (KES)</label>
+              <label htmlFor="pr-ref" className={labelCls}>Referral bonus ({COUNTRIES[p.country].currency})</label>
               <input id="pr-ref" inputMode="numeric" value={ref} onChange={(e) => setRef(e.target.value)} className={inputCls} />
               {tried && errors.referralBonus && <p className={errCls}>{errors.referralBonus}</p>}
             </div>

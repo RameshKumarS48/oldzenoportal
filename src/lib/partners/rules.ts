@@ -4,12 +4,17 @@
  */
 
 import { FIXED_BIKE_TENANTS, tenantOf } from "./types";
-import type { Partner, PartnerApp, PartnerInput, PartnerKind, PartnerPromo, PartnerRole } from "./types";
+import { COUNTRIES, type CountryCode } from "@/lib/pricing/country";
+import type { Partner, PartnerApp, PartnerInput, PartnerKind, PartnerPromo, PartnerRole, PartnerStatus } from "./types";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 const TENANT_KEY_RE = /^[a-z0-9_]+$/;
-export const PROMO_MAX = 100_000;
+/** The most a promo amount or referral bonus can be, per country (about the same value in each currency). */
+export const PROMO_MAX: Record<CountryCode, number> = { KE: 100_000, UG: 3_000_000 };
+
+/** "KES 2,000" / "UGX 50,000" */
+export const fmtMoney = (n: number, country: CountryCode) => `${COUNTRIES[country].currency} ${n.toLocaleString("en-KE")}`;
 
 /** Free mail providers: fine for a one-off extra email, never as a partner's whole domain. */
 const PUBLIC_DOMAINS = [
@@ -99,12 +104,18 @@ export function checkApps(apps: PartnerApp[]): string | null {
   return apps.length ? null : "Choose at least one app.";
 }
 
-export function checkPromo(promo: PartnerPromo): { amount?: string; referralBonus?: string; promo?: string } {
+export function checkCountry(country: string): string | null {
+  return country in COUNTRIES ? null : "Choose the country.";
+}
+
+export function checkPromo(promo: PartnerPromo, country: CountryCode): { amount?: string; referralBonus?: string; promo?: string } {
   if (!promo.enabled) return {};
   const out: { amount?: string; referralBonus?: string; promo?: string } = {};
-  const bad = (n: number) => !Number.isInteger(n) || n < 0 || n > PROMO_MAX;
-  if (bad(promo.amount)) out.amount = `Enter a whole number from 0 to ${PROMO_MAX.toLocaleString("en-KE")}.`;
-  if (bad(promo.referralBonus)) out.referralBonus = `Enter a whole number from 0 to ${PROMO_MAX.toLocaleString("en-KE")}.`;
+  const max = PROMO_MAX[country] ?? PROMO_MAX.KE;
+  const bad = (n: number) => !Number.isInteger(n) || n < 0 || n > max;
+  const msg = `Enter a whole number from 0 to ${max.toLocaleString("en-KE")}.`;
+  if (bad(promo.amount)) out.amount = msg;
+  if (bad(promo.referralBonus)) out.referralBonus = msg;
   if (!out.amount && !out.referralBonus && promo.amount === 0 && promo.referralBonus === 0) out.promo = "Set an amount above 0, or turn promo points off.";
   return out;
 }
@@ -115,7 +126,7 @@ export const outsideDomain = (email: string, domain: string) => !!domain && EMAI
 // ── Whole partner ────────────────────────────────────────────────────────────
 
 export type PartnerErrors = Partial<Record<
-  "name" | "kind" | "emailDomain" | "tenantKey" | "adminEmail" | "apps" | "amount" | "referralBonus" | "promo",
+  "name" | "kind" | "country" | "emailDomain" | "tenantKey" | "adminEmail" | "apps" | "amount" | "referralBonus" | "promo",
   string
 >> & { extraEmails?: Record<number, string> };
 
@@ -124,11 +135,12 @@ export function validatePartner(input: PartnerInput, partners: Partner[], intern
   const set = (k: keyof Omit<PartnerErrors, "extraEmails">, v: string | null) => { if (v) errors[k] = v; };
   set("name", checkName(input.name, partners, selfId));
   set("kind", checkKind(input.kind));
+  set("country", checkCountry(input.country));
   set("emailDomain", checkDomain(input.emailDomain, partners, selfId));
   set("tenantKey", checkTenantKey(input.tenantKey, input.kind, partners, selfId));
   set("adminEmail", checkEmail(input.adminEmail, { partners, selfId, ownEmails: [], internalEmails }));
   set("apps", checkApps(input.apps));
-  Object.assign(errors, checkPromo(input.promo));
+  Object.assign(errors, checkPromo(input.promo, input.country));
   input.extraEmails.forEach((x, i) => {
     const before = [normEmail(input.adminEmail), ...input.extraEmails.slice(0, i).map((e) => normEmail(e.email))];
     const err = checkEmail(x.email, { partners, selfId, ownEmails: before, internalEmails });
@@ -174,8 +186,8 @@ export function resolvePartnerAccess(email: string, partners: Partner[]): Partne
   return { ok: true, ...match };
 }
 
-/** Can this partner's people use the Portal right now? */
-export const portalOpen = (p: Partner) => p.status === "active" && p.apps.includes("portal");
+/** Can this partner's people use the Portal? Only the apps decide; a partner with no bikes yet can still sign in. */
+export const portalOpen = (p: Partner) => p.apps.includes("portal");
 
 export const roleFor = (p: Partner, email: string): PartnerRole | null => {
   const e = normEmail(email);
@@ -188,12 +200,11 @@ export { tenantOf };
 // ── Tenants ──────────────────────────────────────────────────────────────────
 
 /**
- * Every bike tenant, partners first then Zeno's own. Filters pass
- * `includeInactive` (a deactivated partner's bikes still exist); selects that
- * assign a bike to a tenant don't.
+ * Every bike tenant, partners first then Zeno's own. Every partner is listed,
+ * with or without bikes: a new partner needs its tenant to get its first bike.
  */
-export function bikeTenants(partners: Partner[], { includeInactive }: { includeInactive: boolean }): string[] {
-  const fromPartners = partners.filter((p) => includeInactive || p.status === "active").map(tenantOf);
+export function bikeTenants(partners: Partner[]): string[] {
+  const fromPartners = partners.map(tenantOf);
   return [...new Set([...fromPartners.sort(), ...FIXED_BIKE_TENANTS])];
 }
 
@@ -214,4 +225,17 @@ export function tenantMatches(tenant: string, p: Pick<Partner, "kind" | "tenantK
 export function partnerStats(p: Partner, vehicles: { tenant: string; customerPhone: string }[]): { bikes: number; customers: number } {
   const mine = vehicles.filter((v) => tenantMatches(v.tenant, p));
   return { bikes: mine.length, customers: new Set(mine.map((v) => v.customerPhone.trim()).filter(Boolean)).size };
+}
+
+/** Active while at least one bike is assigned to the partner; Inactive while none is. */
+export const partnerStatus = (stats: { bikes: number }): PartnerStatus => (stats.bikes > 0 ? "active" : "inactive");
+
+/**
+ * A partner can never have more customers than bikes: every customer rides at
+ * least one of the partner's bikes (one customer may have several). Counted
+ * from the bikes today this always holds; the check guards the numbers once
+ * they come from the backend, and the Portal flags any partner that breaks it.
+ */
+export function checkCounts(stats: { bikes: number; customers: number }): string | null {
+  return stats.customers > stats.bikes ? `${stats.customers} customers but only ${stats.bikes} bikes. Every customer needs a bike, so check the bike assignments.` : null;
 }

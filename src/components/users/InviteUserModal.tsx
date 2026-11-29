@@ -69,7 +69,7 @@ interface InviteUserModalProps {
 
 export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteUserModalProps) {
   const createInvite = useUsersStore((s) => s.createInvite);
-  const tenants = useTenantOptions({ includeInactive: false });
+  const tenants = useTenantOptions();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");

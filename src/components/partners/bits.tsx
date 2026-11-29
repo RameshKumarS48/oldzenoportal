@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useUsersStore } from "@/store/users";
 import { usePartnersStore } from "@/store/partners";
-import { checkEmail, namedEmails, outsideDomain } from "@/lib/partners/rules";
+import { checkEmail, fmtMoney, namedEmails, outsideDomain } from "@/lib/partners/rules";
+import { COUNTRY_LIST, type CountryCode } from "@/lib/pricing/country";
 import { APP_LABELS, KIND_LABELS, PARTNER_ROLE_LABELS } from "@/lib/partners/types";
-import type { Partner, PartnerApp, PartnerKind, PartnerRole } from "@/lib/partners/types";
+import type { Partner, PartnerApp, PartnerKind, PartnerRole, PartnerStatus } from "@/lib/partners/types";
 import { isPartnerRole } from "@/lib/mock/users";
 
 export const inputCls = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-[#003B49] focus:outline-none focus:ring-2 focus:ring-[#003B49]/20 disabled:bg-slate-50 disabled:text-slate-500";
@@ -28,17 +29,19 @@ export function KindBadge({ kind }: { kind: PartnerKind }) {
   );
 }
 
-export function AppChips({ apps }: { apps: PartnerApp[] }) {
+/** `short` drops "app" from "Scanner app" where space is tight (the Partners table). */
+export function AppChips({ apps, short }: { apps: PartnerApp[]; short?: boolean }) {
   return (
     <div className="flex gap-1 whitespace-nowrap">
       {(["portal", "scanner"] as PartnerApp[]).filter((a) => apps.includes(a)).map((a) => (
-        <span key={a} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{APP_LABELS[a]}</span>
+        <span key={a} title={APP_LABELS[a]} className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600">{short && a === "scanner" ? "Scanner" : APP_LABELS[a]}</span>
       ))}
     </div>
   );
 }
 
-export function StatusBadge({ status }: { status: Partner["status"] }) {
+/** Active while the partner has at least one bike, Inactive while it has none. */
+export function StatusBadge({ status }: { status: PartnerStatus }) {
   return (
     <span className={cn(
       "inline-flex rounded px-2 py-0.5 text-[11px] font-semibold",
@@ -49,12 +52,18 @@ export function StatusBadge({ status }: { status: Partner["status"] }) {
   );
 }
 
-export const fmtKes = (n: number) => `KES ${n.toLocaleString("en-KE")}`;
+/** A promo figure for a table cell: "Off" when promo points don't apply, "–" for a zero amount. */
+export function promoCell(p: Pick<Partner, "promo" | "country">, key: "amount" | "referralBonus") {
+  if (!p.promo.enabled) return "Off";
+  return p.promo[key] > 0 ? fmtMoney(p.promo[key], p.country) : "–";
+}
 
-export function promoText(p: Partner["promo"]) {
-  if (!p.enabled) return "Off";
-  const parts = [p.amount > 0 && `${fmtKes(p.amount)} promo`, p.referralBonus > 0 && `${fmtKes(p.referralBonus)} referral`].filter(Boolean);
-  return parts.join(" · ");
+export function CountrySelect({ id, value, onChange }: { id?: string; value: CountryCode; onChange: (c: CountryCode) => void }) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value as CountryCode)} className={inputCls}>
+      {COUNTRY_LIST.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+    </select>
+  );
 }
 
 export function RoleSelect({ value, onChange, disabled, id }: { value: PartnerRole; onChange: (r: PartnerRole) => void; disabled?: boolean; id?: string }) {
