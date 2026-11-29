@@ -59,7 +59,6 @@ function PartnersList() {
         title="Partners"
         actions={
           <div className="ml-4 flex items-center gap-3">
-            <span className="text-xs text-white/50">{rows.length} of {partners.length} partners</span>
             {writer && (
               <Button size="sm" variant="primary" onClick={() => router.push("/partners/onboard")}>
                 <Plus className="h-4 w-4" /> Add partner
