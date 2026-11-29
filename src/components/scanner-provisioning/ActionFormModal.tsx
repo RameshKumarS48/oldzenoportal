@@ -9,6 +9,8 @@ import type { LucideIcon } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { toast } from "@/store/toast";
 import { useBikeTenantOptions } from "@/lib/tenants";
+import { useBikeScope } from "@/lib/partners/scope";
+import { useAssetTrackingStore } from "@/store/asset-tracking";
 import {
   useScannerProvisioningStore,
   SYNC_STATUSES,
@@ -137,6 +139,9 @@ export function ActionFormModal({
   // partners from the Partners tab plus Zeno's own tenants. An edited record keeps
   // its tenant even if that partner has since been deactivated.
   const activeTenants = useBikeTenantOptions({ includeInactive: false });
+  // Partner users work on their own bikes only: their tenant is preset and is the only choice.
+  const scope = useBikeScope();
+  const getByVin = useAssetTrackingStore((s) => s.getByVin);
   const updateAction = useScannerProvisioningStore((s) => s.updateAction);
   const customerForVin = useScannerProvisioningStore((s) => s.customerForVin);
   const bikeForPhone = useScannerProvisioningStore((s) => s.bikeForPhone);
@@ -153,7 +158,7 @@ export function ActionFormModal({
   function chooseMode(actionType: ScannerActionType) {
     setError(null);
     setMode(actionType);
-    setForm(emptyForm(actionType));
+    setForm({ ...emptyForm(actionType), tenant: scope ? activeTenants[0] ?? "" : "" });
   }
 
   function backToChooser() {
@@ -207,6 +212,13 @@ export function ActionFormModal({
     if (!form.performedBy.trim()) {
       setError("Performed By is required.");
       return;
+    }
+    if (scope) {
+      const name = scope.partner?.name ?? "your organisation";
+      if (!scope.allows(form.tenant)) return setError(`Choose ${name}'s tenant.`);
+      // A partner can't record anything against a bike that belongs to someone else (or to no one yet).
+      const bike = form.vin.trim() ? getByVin(form.vin.trim()) : undefined;
+      if (bike && !scope.allows(bike.tenant)) return setError(`This bike isn't assigned to ${name}.`);
     }
 
     const payload: FormState = {
@@ -465,7 +477,7 @@ export function ActionFormModal({
                 onChange={(e) => set("tenant", e.target.value)}
                 className={inputCls}
               >
-                {["", ...activeTenants, ...(form.tenant && !activeTenants.includes(form.tenant) ? [form.tenant] : [])].map((t) => (
+                {[...(scope ? [] : [""]), ...activeTenants, ...(form.tenant && !activeTenants.includes(form.tenant) ? [form.tenant] : [])].map((t) => (
                   <option key={t || "none"} value={t}>{t || "None"}</option>
                 ))}
               </select>

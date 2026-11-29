@@ -1,5 +1,17 @@
 import { create } from "zustand";
 import { useAssetTrackingStore } from "./asset-tracking";
+import { bikeScope } from "@/lib/partners/scope";
+
+/**
+ * Scanner records a partner user may see: those on their tenant, or about a
+ * bike that's on their tenant now (e.g. an RFID swap recorded without a tenant).
+ */
+function scopedActions(actions: ScannerAction[]): ScannerAction[] {
+  const scope = bikeScope();
+  if (!scope) return actions;
+  const bikes = useAssetTrackingStore.getState();
+  return actions.filter((a) => scope.allows(a.tenant) || (!!a.vin && scope.allows(bikes.getByVin(a.vin)?.tenant ?? "")));
+}
 
 export type ScannerActionType =
   | "bring_up"
@@ -605,8 +617,8 @@ export const useScannerProvisioningStore = create<ScannerProvisioningStore>((set
 
   customerForVin: (vin) => {
     if (!vin) return null;
-    const rows = get()
-      .actions.filter((a) => a.vin === vin && a.customerPhone)
+    const rows = scopedActions(get().actions)
+      .filter((a) => a.vin === vin && a.customerPhone)
       .sort((a, b) => parseTs(b.timestamp) - parseTs(a.timestamp));
     if (rows.length === 0) return null;
     return { customerName: rows[0].customerName, customerPhone: rows[0].customerPhone };
@@ -614,8 +626,8 @@ export const useScannerProvisioningStore = create<ScannerProvisioningStore>((set
 
   bikeForPhone: (phone) => {
     if (!phone) return null;
-    const rows = get()
-      .actions.filter((a) => a.customerPhone === phone && a.vin)
+    const rows = scopedActions(get().actions)
+      .filter((a) => a.customerPhone === phone && a.vin)
       .sort((a, b) => parseTs(b.timestamp) - parseTs(a.timestamp));
     return rows.length ? rows[0].vin : null;
   },
@@ -731,7 +743,7 @@ export const useScannerProvisioningStore = create<ScannerProvisioningStore>((set
 
   filteredActions: () => {
     const { actions, filters, sort } = get();
-    let result = actions.slice();
+    let result = scopedActions(actions).slice();
 
     if (filters.search) {
       const q = filters.search.toLowerCase();

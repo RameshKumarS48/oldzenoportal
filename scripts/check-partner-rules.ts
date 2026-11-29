@@ -5,7 +5,7 @@
 import { PARTNER_SEED } from "../src/lib/partners/seed";
 import {
   bikeTenants, checkApps, checkDomain, checkEmail, checkName, checkPromo, checkTenantKey, hasErrors,
-  normDomain, partnerForTenant, partnerStats, resolvePartnerAccess, suggestTenantKey, validatePartner,
+  normDomain, partnerForTenant, partnerStats, tenantMatches, resolvePartnerAccess, suggestTenantKey, validatePartner,
 } from "../src/lib/partners/rules";
 import { FIXED_BIKE_TENANTS, tenantOf, type Partner, type PartnerInput } from "../src/lib/partners/types";
 
@@ -98,6 +98,16 @@ check("inactive partner kept in filters", bikeTenants(inactive, { includeInactiv
 check("tenant → partner", partnerForTenant("fleet/greenwheels", P)?.id === "gw");
 check("wholesale counts as fleet", partnerForTenant("wholesale/mkopa", P)?.id === "mkopa");
 check("kind must match tenant prefix", partnerForTenant("retail/greenwheels", P) === undefined);
+
+// Bike scope: a partner sees only its own tenant.
+const watu = P.find((p) => p.id === "watu")!;
+const mkopa = P.find((p) => p.id === "mkopa")!;
+check("own tenant visible", tenantMatches("retail/watu", watu));
+check("other partner's tenant hidden", !tenantMatches("fleet/greenwheels", watu));
+check("same key, other kind hidden", !tenantMatches("fleet/watu", watu));
+check("untenanted bike hidden", !tenantMatches("", watu));
+check("Zeno's own tenant hidden", !tenantMatches("retail/cash", watu));
+check("wholesale counts for a fleet partner", tenantMatches("wholesale/mkopa", mkopa));
 
 // Stats.
 const s = partnerStats(P[0], [

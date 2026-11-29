@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Bike, ExternalLink, ChevronDown } from "lucide-react";
+import { useBikeScope } from "@/lib/partners/scope";
 import { useAssetTrackingStore } from "@/store/asset-tracking";
 import { VehicleMap } from "@/components/asset-tracking/VehicleMap";
 import { Modal } from "@/components/ui/modal";
@@ -49,8 +50,10 @@ export default function VehicleDetailPage() {
   const toggleImmobilization = useAssetTrackingStore((s) => s.toggleImmobilization);
   const canWrite = useAccess().canWrite("vehicle");
   const canSeeAgreements = useCanSeeAgreements();
+  const scope = useBikeScope();
 
-  const vehicle = vehicles.find((v) => v.vin === decodeURIComponent(vin ?? ""));
+  // A partner user opening another partner's VIN gets the same "not found" as a VIN that doesn't exist.
+  const vehicle = vehicles.find((v) => v.vin === decodeURIComponent(vin ?? "") && (!scope || scope.allows(v.tenant)));
 
   const [highRefresh, setHighRefresh] = useState(false);
   const [timeline, setTimeline] = useState("Live");

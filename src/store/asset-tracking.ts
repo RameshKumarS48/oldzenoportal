@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { agreementSummaryFor } from "@/lib/mock/vehicle-agreements";
+import { bikeScope } from "@/lib/partners/scope";
 
 export type AssetVehicle = {
   id: string;
@@ -613,7 +614,9 @@ export const useAssetTrackingStore = create<AssetTrackingStore>((set, get) => ({
 
   filteredVehicles: () => {
     const { vehicles, filters, sort } = get();
-    let result = vehicles.slice();
+    // Partner users only ever see bikes on their own tenant.
+    const scope = bikeScope();
+    let result = scope ? vehicles.filter((v) => scope.allows(v.tenant)) : vehicles.slice();
 
     if (filters.search) {
       const q = filters.search.toLowerCase();

@@ -204,11 +204,14 @@ export function partnerForTenant(tenant: string, partners: Partner[]): Partner |
   return partners.find((p) => p.tenantKey === key && (p.kind === prefix || (prefix === "wholesale" && p.kind === "fleet")));
 }
 
+/** Is this bike tenant the partner's? `wholesale/x` counts as fleet. */
+export function tenantMatches(tenant: string, p: Pick<Partner, "kind" | "tenantKey">): boolean {
+  const [prefix, key] = tenant.split("/");
+  return key === p.tenantKey && (prefix === p.kind || (prefix === "wholesale" && p.kind === "fleet"));
+}
+
 /** Bikes and distinct customers on a partner's tenant. */
 export function partnerStats(p: Partner, vehicles: { tenant: string; customerPhone: string }[]): { bikes: number; customers: number } {
-  const mine = vehicles.filter((v) => {
-    const [prefix, key] = v.tenant.split("/");
-    return key === p.tenantKey && (prefix === p.kind || (prefix === "wholesale" && p.kind === "fleet"));
-  });
+  const mine = vehicles.filter((v) => tenantMatches(v.tenant, p));
   return { bikes: mine.length, customers: new Set(mine.map((v) => v.customerPhone.trim()).filter(Boolean)).size };
 }
