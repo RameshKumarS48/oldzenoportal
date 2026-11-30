@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  ChevronLeft, ChevronRight, Grid3X3, BatteryCharging, ScanLine, ArrowLeftRight, ScanSearch, Wallet, Tags, Users, LogOut, PlugZap, LayoutDashboard, Building2, Bike, BatteryPlus,
+  ChevronLeft, ChevronRight, Grid3X3, BatteryCharging, ArrowLeftRight, ScanSearch, Wallet, Tags, Users, LogOut, PlugZap, LayoutDashboard, Building2, Bike,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -33,12 +33,6 @@ const NAV: Entry[] = [
     kind: "section", id: "fleet", label: "Fleet", icon: Bike, items: [
       { href: "/vehicle-tracking", label: "Vehicle Tracking", icon: Grid3X3, module: "vehicle" },
       { href: "/battery-tracking", label: "Battery Tracking", icon: BatteryCharging, module: "vehicle" },
-    ],
-  },
-  {
-    kind: "section", id: "provisioning", label: "Provisioning", icon: ScanLine, items: [
-      { href: "/scanner-provisioning", label: "Scanner Provisioning Flow", icon: ScanLine, module: "scanner" },
-      { href: "/battery-provisioning", label: "Battery Provisioning", icon: BatteryPlus, module: "batteries" },
     ],
   },
   {

@@ -12,7 +12,7 @@ export const IMMOBILIZATION_OPTIONS = [
   "ImmobilizedRequestAck", "MobilizedRequestAck",
 ];
 export const CONNECTIVITY_OPTIONS = ["All", "Online", "Offline", "GpsOffline", "CloudOffline"];
-export const STATUS_OPTIONS = ["All", "active", "new", "test", "used"];
+export const STATUS_OPTIONS = ["All", "active", "new", "test", "used", "retired"];
 export const AGREEMENTS_OPTIONS = ["All", ...OVERALL_STATUSES];
 export const STORE_CODE_OPTIONS = [
   "All",

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Bike, ExternalLink, ChevronDown } from "lucide-react";
 import { useBikeScope } from "@/lib/partners/scope";
 import { useAssetTrackingStore } from "@/store/asset-tracking";
+import { BikeLog } from "@/components/vehicle-provisioning/BikeLog";
 import { VehicleMap } from "@/components/asset-tracking/VehicleMap";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -171,6 +172,7 @@ export default function VehicleDetailPage() {
           {canSeeAgreements && (
             <AgreementsCard record={record} vin={vehicle.vin} />
           )}
+          <BikeLog vehicle={vehicle} />
         </div>
 
         {/* Right map */}

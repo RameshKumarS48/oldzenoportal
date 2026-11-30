@@ -115,7 +115,7 @@ const RECORDS: RecordType[] = [
   rec("scanner_actions", "Scanner actions", "scanner action", "event", "scanner", 380, [
     date("timestamp", "Time"), cat("actionType", "Action", ["Bring-up", "Handover", "RFID link", "RFID unlink", "Sale", "Return", "Test ride", "Firmware check"]),
     cat("syncStatus", "Sync", ["Synced", "Pending", "Failed"]), cat("rfidStatus", "RFID", ["Linked", "Unlinked", "Mismatch"]), cat("tenant", "Tenant", PARTNERS),
-  ], [L.vehicle], "/scanner-provisioning"),
+  ], [L.vehicle], "/vehicle-tracking"),
   rec("batteries", "Batteries", "battery", "thing", "vehicle", 39000, [
     date("firstDeployedAt", "First deployed"), date("lastSeen", "Last seen"), num("soc", "State of charge", "%", 58), num("health", "Health", "%", 93), num("cycles", "Charge cycles", "", 410),
     cat("state", "State", ["Pre bring-up", "Ready 1", "Storage", "Ready 2", "Active", "Quarantine", "Retired"]), cat("assetType", "Held in", ["Station", "Vehicle", "Warehouse"]), region,

@@ -19,7 +19,7 @@ export function ReceiveShipment() {
   const [editing, setEditing] = useState<Shipment | null>(null);
 
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div className="space-y-4">
       <div className="space-y-4">
         {!canAct && <ReadOnlyNote />}
         <RegisterShipment shipments={shipments} canAct={canAct} onUpdateExisting={() => searchRef.current?.scrollIntoView({ behavior: "smooth" })} />

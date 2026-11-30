@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Toaster } from "@/components/ui/Toaster";
 import { useThemeStore } from "@/store/theme";
+import { useAssetTrackingStore } from "@/store/asset-tracking";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const theme = useThemeStore((s) => s.theme);
@@ -14,6 +15,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+
+  // Bikes changed in Vehicle Provisioning are kept in the browser; load them after the first render.
+  useEffect(() => {
+    void useAssetTrackingStore.persist.rehydrate();
+  }, []);
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50">

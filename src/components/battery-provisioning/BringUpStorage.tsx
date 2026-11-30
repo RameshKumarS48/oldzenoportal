@@ -24,7 +24,7 @@ export function BringUpStorage({ sub, onSub, serial, onSerial, onRetest }: {
   sub: BringUpSub; onSub: (s: BringUpSub) => void; serial: string | null; onSerial: (s: string | null) => void; onRetest: (serial: string) => void;
 }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <Tabs className="max-w-md" active={sub} onChange={(k) => { onSub(k as BringUpSub); onSerial(null); }}
         tabs={[{ key: "bringup", label: "Battery Bring Up" }, { key: "storage", label: "Register for Storage" }]} />
       {!useCanAct() && <ReadOnlyNote />}

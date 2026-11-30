@@ -28,7 +28,7 @@ export function Deployment() {
   );
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <Callout variant="info" title="How a battery becomes Active">
         No one deploys a battery by hand. When the Zeno backend reports a Deployment-ready 2/2 battery inside a bike or a swap station, it turns Active on its own, and its asset, location and first deployment date are saved. Bring-up benches don&apos;t count.
       </Callout>

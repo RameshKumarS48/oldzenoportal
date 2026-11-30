@@ -27,7 +27,7 @@ export function RepairQuarantine({ sub, onSub, serial, onSerial }: {
 }) {
   const go = (s: RepairSub, serialNo: string | null) => { onSub(s); onSerial(serialNo); };
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <Tabs active={sub} onChange={(k) => go(k as RepairSub, null)}
         tabs={[{ key: "repair", label: "Repair & Maintenance" }, { key: "quarantine", label: "Quarantine" }, { key: "retest", label: "Repair & Retest" }, { key: "retire", label: "Retire Battery" }]} />
       {!useCanAct() && <ReadOnlyNote />}

@@ -15,7 +15,7 @@ export type Immobilization =
   | "MobilizedRequestSent"
   | "ImmobilizedRequestAck"
   | "MobilizedRequestAck";
-export type VehicleStatus = "active" | "new" | "test" | "used";
+export type VehicleStatus = "active" | "new" | "test" | "used" | "retired";
 
 /** dot colour utility + human label for each connectivity state */
 export const CONNECTIVITY_META: Record<Connectivity, { dot: string; label: string }> = {
@@ -42,4 +42,5 @@ export const VEHICLE_STATUS_META: Record<VehicleStatus, string> = {
   new:    "bg-blue-50 text-blue-700",
   test:   "bg-yellow-50 text-yellow-700",
   used:   "bg-slate-100 text-slate-600",
+  retired: "bg-zinc-200 text-zinc-500",
 };

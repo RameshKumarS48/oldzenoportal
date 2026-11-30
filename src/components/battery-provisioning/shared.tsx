@@ -101,7 +101,7 @@ export function BatteryCard({ serial, battery, step }: { serial: string; battery
 
 /** An action that isn't allowed for this battery: the reason, and where to go instead. */
 export function Blocked({ message, action }: { message: string; action?: React.ReactNode }) {
-  return <Callout variant="warning" role="alert" title="Not allowed for this battery" action={action}>{message}</Callout>;
+  return <Callout variant="warning" role="alert" title="Not allowed" action={action}>{message}</Callout>;
 }
 
 export function ReadOnlyNote() {

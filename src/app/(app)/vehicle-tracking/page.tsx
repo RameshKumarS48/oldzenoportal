@@ -6,6 +6,7 @@ import { useAssetTrackingStore } from "@/store/asset-tracking";
 import { useAuthStore } from "@/store/auth";
 import { AccessGuard } from "@/components/ui/AccessGuard";
 import { Topbar } from "@/components/layout/Topbar";
+import { ProvisionCta } from "@/components/layout/ProvisionCta";
 import { toast } from "@/store/toast";
 import { SegmentedControl } from "@/components/ui/FilterControls";
 import { FilterBar } from "@/components/asset-tracking/FilterBar";
@@ -118,7 +119,7 @@ export default function AssetTrackingPage() {
 
   return (
     <AccessGuard module="vehicle">
-      <Topbar title="Vehicle Tracking" />
+      <Topbar title="Vehicle Tracking" actions={<ProvisionCta kind="vehicle" />} />
       <main className="flex flex-col flex-1 overflow-hidden">
       {/* Page controls */}
       <div className="flex items-center px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">

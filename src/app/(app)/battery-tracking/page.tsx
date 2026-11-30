@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AccessGuard } from "@/components/ui/AccessGuard";
 import { Topbar } from "@/components/layout/Topbar";
+import { ProvisionCta } from "@/components/layout/ProvisionCta";
 import { BatteryTable } from "@/components/battery-tracking/BatteryTable";
 import { BatteryFilterBar } from "@/components/battery-tracking/BatteryFilterBar";
 import { useBatteries } from "@/components/battery-tracking/use-batteries";
@@ -23,7 +24,7 @@ const LAST_SEEN_LABELS: Record<string, string> = { today: "Today", "7d": "Last 7
 export default function BatteryTrackingPage() {
   return (
     <AccessGuard module="vehicle">
-      <Topbar title="Battery Tracking" />
+      <Topbar title="Battery Tracking" actions={<ProvisionCta kind="battery" />} />
       <main className="flex flex-col flex-1 overflow-hidden">
         {/* The table's state lives in the URL, and reading it needs a Suspense boundary for the build. */}
         <Suspense fallback={null}>

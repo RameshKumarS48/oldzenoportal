@@ -16,8 +16,9 @@
  * also makes your own. What a card shows is still decided by the module that
  * owns its data, so a shared dashboard never widens anyone's access.
  *
- * `batteries` gates Battery Provisioning (shipments, bring-up, storage, repair,
- * quarantine, retire): Zeno staff only, Internal Viewer read-only.
+ * `scanner` gates Vehicle Provisioning and `batteries` Battery Provisioning:
+ * the "Provision vehicle" / "Provision battery" CTAs on Vehicle and Battery
+ * Tracking, shown only to roles that can write (Super Admin, Internal User).
  *
  * `partners` gates the Partners tab: read sees every partner and who can sign
  * in for it, write adds partners and changes their access, apps and promo.
@@ -87,17 +88,17 @@ export const ROLES: RoleDefinition[] = [
   {
     id: 3,
     name: "Internal Viewer",
-    permissions: ["vehicle_ro", "scanner_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "batteries_ro", "partners_ro"],
+    permissions: ["vehicle_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "batteries_ro", "partners_ro"],
   },
   {
     id: 4,
     name: "External Admin",
-    permissions: ["vehicle_ro", "vehicle_rw", "scanner_ro", "scanner_rw", "pricing_ro"],
+    permissions: ["vehicle_ro", "vehicle_rw", "pricing_ro"],
   },
   {
     id: 5,
     name: "External Viewer",
-    permissions: ["vehicle_ro", "scanner_ro", "pricing_ro"],
+    permissions: ["vehicle_ro", "pricing_ro"],
   },
 ];
 
@@ -117,7 +118,7 @@ export const ROLE_KEY_BY_ID: Record<number, UserRole> = Object.fromEntries(
 
 export const MODULE_LABELS: Record<AccessModule, string> = {
   vehicle:         "Vehicle",
-  scanner:         "Scanner",
+  scanner:         "Vehicle Provisioning",
   swap_info:       "Swap Info",
   wallet_info:     "Wallet Info",
   pricing:         "Swap Station Pricing",
@@ -190,7 +191,6 @@ export function canWrite(role: UserRole | string | undefined, module: AccessModu
 export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
   { prefix: "/vehicle-tracking",       module: "vehicle" },
   { prefix: "/battery-tracking",     module: "vehicle" },
-  { prefix: "/scanner-provisioning", module: "scanner" },
   { prefix: "/swap-transactions",    module: "swap_info" },
   { prefix: "/swap-audit",           module: "swap_info" },
   { prefix: "/wallet-transactions",  module: "wallet_info" },
@@ -198,7 +198,6 @@ export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
   { prefix: "/zeno-charging",        module: "charging" },
   { prefix: "/dashboards",           module: "dashboards" },
   { prefix: "/partners",             module: "partners" },
-  { prefix: "/battery-provisioning", module: "batteries" },
   { prefix: "/users",                module: "user_management" },
 ];
 

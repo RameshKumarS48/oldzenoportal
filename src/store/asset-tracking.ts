@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { agreementSummaryFor } from "@/lib/mock/vehicle-agreements";
 import { bikeScope } from "@/lib/partners/scope";
 
@@ -7,7 +8,7 @@ export type AssetVehicle = {
   vin: string;
   customerName: string;
   customerPhone: string;
-  status: "active" | "new" | "test" | "used";
+  status: "active" | "new" | "test" | "used" | "retired";
   tenant: string;
   storeCode: string;
   dateOfSale: string;
@@ -31,6 +32,11 @@ export type AssetVehicle = {
   zeConnectFirmware: string;
   evccFirmware: string;
   rfidTag?: string;
+  /** Bring-up components (Vehicle Provisioning). Seed bikes predate them. */
+  chassisId?: string;
+  vcuIccid?: string;
+  evccId?: string;
+  motorId?: string;
 };
 
 export type FilterState = {
@@ -500,9 +506,16 @@ type AssetTrackingStore = {
   ) => void;
   setRfid: (vin: string, rfidTag: string) => void;
   deactivate: (vin: string) => void;
+  // Vehicle Provisioning (side panel on Vehicle Tracking).
+  /** A bike brought up for the first time, with its components. */
+  bringUp: (bike: { vin: string; chassisId: string; imei: string; vcuIccid: string; evccId: string; motorId: string; plate: string; storeCode: string }) => void;
+  /** De-link the customer: the bike can be resold. */
+  returnBike: (vin: string) => void;
+  /** Final: end of life. */
+  retire: (vin: string) => void;
 };
 
-export const useAssetTrackingStore = create<AssetTrackingStore>((set, get) => ({
+export const useAssetTrackingStore = create<AssetTrackingStore>()(persist((set, get) => ({
   vehicles: MOCK_VEHICLES,
   filters: { ...DEFAULT_FILTERS },
   sort: null,
@@ -611,6 +624,19 @@ export const useAssetTrackingStore = create<AssetTrackingStore>((set, get) => ({
           : v
       ),
     })),
+  bringUp: (b) =>
+    set((s) => ({
+      vehicles: [{
+        id: `vp-${b.vin}`, vin: b.vin, customerName: "", customerPhone: "", status: "new", tenant: "", storeCode: b.storeCode,
+        dateOfSale: "", odometer: 0, plate: b.plate, imei: b.imei, connectivity: "Offline", lastConnected: "", lastLocationTime: "",
+        immobilization: "Off", soc: 100, lat: -1.286389, long: 36.820556, vcuFirmware: "", zeConnectFirmware: "", evccFirmware: "",
+        chassisId: b.chassisId, vcuIccid: b.vcuIccid, evccId: b.evccId, motorId: b.motorId,
+      }, ...s.vehicles],
+    })),
+  returnBike: (vin) =>
+    set((s) => ({ vehicles: s.vehicles.map((v) => (v.vin === vin ? { ...v, status: "used", rfidTag: "", customerName: "", customerPhone: "" } : v)) })),
+  retire: (vin) =>
+    set((s) => ({ vehicles: s.vehicles.map((v) => (v.vin === vin ? { ...v, status: "retired", rfidTag: "" } : v)) })),
 
   filteredVehicles: () => {
     const { vehicles, filters, sort } = get();
@@ -685,4 +711,11 @@ export const useAssetTrackingStore = create<AssetTrackingStore>((set, get) => ({
 
     return result;
   },
+}), {
+  // Only the bikes are kept (provisioning changes survive a reload); filters and paging reset.
+  name: "zeno-vehicles",
+  version: 1,
+  partialize: (s) => ({ vehicles: s.vehicles }),
+  // Rehydrated in the app layout after the first render, so the server and the first client render agree.
+  skipHydration: true,
 }));
