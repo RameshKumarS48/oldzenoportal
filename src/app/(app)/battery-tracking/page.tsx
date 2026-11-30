@@ -1,13 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AccessGuard } from "@/components/ui/AccessGuard";
 import { Topbar } from "@/components/layout/Topbar";
 import { BatteryTable } from "@/components/battery-tracking/BatteryTable";
 import { BatteryFilterBar } from "@/components/battery-tracking/BatteryFilterBar";
 import { useBatteries } from "@/components/battery-tracking/use-batteries";
-import { StatusSummary } from "@/components/battery-tracking/StatusSummary";
 import { assetTypeLabel, flagLabel, lastSeenActive, regionLabel, statusLabel, warehouseLabel, matches, nextSort, sortRows, NO_FILTERS, type BatteryFilters, type Sort } from "@/components/battery-tracking/filters";
 import { listQuery, readListState, type ListState } from "@/components/battery-tracking/list-query";
 import { usePerPage } from "@/components/battery-tracking/per-page";
@@ -19,23 +18,7 @@ import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { exportBatteriesXLSX } from "@/components/battery-tracking/export";
 
-// The current minute, so "Updated 5 min ago" moves on while the page is open.
-// Null in the server render, which has no "now" that matches the viewer's.
-function subscribeMinute(onTick: () => void) {
-  const id = setInterval(onTick, 60_000);
-  return () => clearInterval(id);
-}
-const currentMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
-const noMinute = () => null;
-
 const LAST_SEEN_LABELS: Record<string, string> = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days" };
-
-function updatedLabel(loadedAt: number, now: number): string {
-  const min = Math.floor((now - loadedAt) / 60_000);
-  if (min < 1) return "Updated just now";
-  if (min < 60) return `Updated ${min} min ago`;
-  return `Updated ${Math.floor(min / 60)} h ago`;
-}
 
 export default function BatteryTrackingPage() {
   return (
@@ -77,7 +60,6 @@ function BatteryTracking() {
   const userId = useAuthStore((s) => s.user?.id);
   const [savedPerPage, setSavedPerPage] = usePerPage(userId);
   const perPage = perPageInUrl ?? savedPerPage;
-  const now = useSyncExternalStore(subscribeMinute, currentMinute, noMinute);
 
   const data = useBatteries();
   const rows = data
@@ -135,32 +117,8 @@ function BatteryTracking() {
 
   return (
     <>
-      {/* Page controls */}
-      <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">
-        <p className="text-xs text-slate-400 max-w-md">
-          Provisioning status from the ops app, when and where each battery last reported, and its state of charge
-        </p>
-
-        {/* The rows are as of page load; the Topbar's Sync is the page's only sync. */}
-        <span className="text-xs text-slate-500">
-          {data && now !== null ? updatedLabel(data.loadedAt, Math.max(now, data.loadedAt)) : null}
-        </span>
-      </div>
-
       {/* Content. bg-zeno-bg, as on Swap Transactions, so dark mode darkens the page canvas too. */}
       <div className="flex flex-col flex-1 overflow-hidden bg-zeno-bg p-5 gap-4">
-        {/* Counts across the whole fleet; a count filters the table to it. */}
-        {data && (
-          <StatusSummary
-            rows={data.rows}
-            filters={filters}
-            onFilters={(f) => {
-              setFilters(f);
-              setPage(1);
-            }}
-          />
-        )}
-
         <BatteryFilterBar
           search={search}
           onSearch={(v) => {
