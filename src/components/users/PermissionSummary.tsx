@@ -1,6 +1,6 @@
 "use client";
 
-import { Car, ScanLine, ArrowLeftRight, Wallet, Tags, Users, PlugZap, LayoutDashboard, Building2 } from "lucide-react";
+import { Car, ScanLine, ArrowLeftRight, Wallet, Tags, Users, PlugZap, LayoutDashboard, Building2, BatteryCharging } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { levelFor, MODULE_LABELS, ACCESS_LEVEL_LABELS } from "@/lib/access";
@@ -16,6 +16,7 @@ const MODULE_ICONS: Record<AccessModule, LucideIcon> = {
   pricing:         Tags,
   charging:        PlugZap,
   dashboards:      LayoutDashboard,
+  batteries:       BatteryCharging,
   partners:        Building2,
   user_management: Users,
 };

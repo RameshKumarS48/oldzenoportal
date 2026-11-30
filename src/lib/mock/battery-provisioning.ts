@@ -1,8 +1,9 @@
 /**
  * Battery Tracking's provisioning data: where each battery is in the Battery
  * Onboarding flow that the ops (scanner) app records, per the PRD "Battery
- * Inventory Tracking App for Kenya Operations". The portal only shows it, so
- * nothing here changes a battery.
+ * Inventory Tracking App for Kenya Operations". This file builds the seed
+ * history; the Battery Provisioning tab's actions (src/lib/battery-provisioning)
+ * change batteries on top of it, with scanning replaced by typing the serial.
  *
  * A battery is always in one state (BatteryStatus). "Repair in progress" and
  * "Charge due" are flags shown beside the state, never instead of it. Every
@@ -167,6 +168,14 @@ const SHIPMENTS: { number: string; warehouse: Warehouse; batteries: number; ageD
 
 /** A shipment's registration, in minutes before the page load: its days plus a fixed time-of-day offset. */
 const shipmentAgo = (s: (typeof SHIPMENTS)[number]) => s.ageDays * DAY + (hashStr(s.number) % 600);
+
+/** The seed shipments as Receive Shipment lists them, registered relative to `now` (ms). Id = its first number. */
+export function seedShipments(now: number) {
+  return SHIPMENTS.map((s) => ({
+    id: s.number, number: s.number, warehouse: s.warehouse, batteries: s.batteries,
+    registeredAt: now - shipmentAgo(s) * 60_000, by: s.by, notes: "",
+  }));
+}
 
 const TECHNICIANS = ["Ben Otieno", "Grace Wanjiru", "Peter Kamau", "Faith Achieng", "Samuel Mwangi"];
 

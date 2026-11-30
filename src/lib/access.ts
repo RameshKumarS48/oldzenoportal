@@ -16,6 +16,9 @@
  * also makes your own. What a card shows is still decided by the module that
  * owns its data, so a shared dashboard never widens anyone's access.
  *
+ * `batteries` gates Battery Provisioning (shipments, bring-up, storage, repair,
+ * quarantine, retire): Zeno staff only, Internal Viewer read-only.
+ *
  * `partners` gates the Partners tab: read sees every partner and who can sign
  * in for it, write adds partners and changes their access, apps and promo.
  */
@@ -31,6 +34,7 @@ export const ACCESS_MODULES = [
   "pricing",
   "charging",
   "dashboards",
+  "batteries",
   "partners",
   "user_management",
 ] as const;
@@ -60,6 +64,7 @@ export const ROLES: RoleDefinition[] = [
       "pricing_ro", "pricing_rw",
       "charging_ro", "charging_rw",
       "dashboards_ro", "dashboards_rw",
+      "batteries_ro", "batteries_rw",
       "partners_ro", "partners_rw",
       "user_management_ro", "user_management_rw",
     ],
@@ -75,13 +80,14 @@ export const ROLES: RoleDefinition[] = [
       "pricing_ro", "pricing_rw",
       "charging_ro", "charging_rw",
       "dashboards_ro", "dashboards_rw",
+      "batteries_ro", "batteries_rw",
       "partners_ro", "partners_rw",
     ],
   },
   {
     id: 3,
     name: "Internal Viewer",
-    permissions: ["vehicle_ro", "scanner_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "partners_ro"],
+    permissions: ["vehicle_ro", "scanner_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "batteries_ro", "partners_ro"],
   },
   {
     id: 4,
@@ -117,6 +123,7 @@ export const MODULE_LABELS: Record<AccessModule, string> = {
   pricing:         "Swap Station Pricing",
   charging:        "Zeno Charging Network",
   dashboards:      "Dashboards",
+  batteries:       "Battery Provisioning",
   partners:        "Partners",
   user_management: "User Management",
 };
@@ -191,6 +198,7 @@ export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
   { prefix: "/zeno-charging",        module: "charging" },
   { prefix: "/dashboards",           module: "dashboards" },
   { prefix: "/partners",             module: "partners" },
+  { prefix: "/battery-provisioning", module: "batteries" },
   { prefix: "/users",                module: "user_management" },
 ];
 
