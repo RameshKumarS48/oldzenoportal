@@ -14,12 +14,25 @@ import { Pagination } from "@/components/ui/Pagination";
 import { InviteUserModal } from "@/components/users/InviteUserModal";
 import { EditUserModal } from "@/components/users/EditUserModal";
 import { DeleteUserModal } from "@/components/users/DeleteUserModal";
-import { useAuthStore } from "@/store/auth";
 import { useUsersStore } from "@/store/users";
 import type { PendingInvite } from "@/store/users";
 import { useTenantOptions, tenantLabel } from "@/lib/tenants";
 import { ROLE_LABELS } from "@/lib/mock/users";
 import type { AppUser, UserRole } from "@/lib/mock/users";
+import { useActorUser } from "@/lib/users/actor";
+import { usePartnersStore } from "@/store/partners";
+import { useAccess } from "@/lib/access";
+import { isCustom, isPartnerRoleKey, effectivePermissions, MODULE_LABELS, ACCESS_MODULES, levelIn } from "@/lib/access-model";
+import { checkDelete, primaryOf, visibleTo } from "@/lib/users/rules";
+
+/** "Pricing: Read + Write (default none) · …": how a user differs from their role. */
+function customDiff(u: AppUser): string {
+  const mine = effectivePermissions(u), base = effectivePermissions({ role: u.role });
+  const txt = (l: string) => (l === "read_write" ? "Read + Write" : l === "read_only" ? "Read" : "none");
+  return ACCESS_MODULES.filter((m) => levelIn(mine, m) !== levelIn(base, m))
+    .map((m) => `${MODULE_LABELS[m]}: ${txt(levelIn(mine, m))} (role default ${txt(levelIn(base, m))})`).join(" · ");
+}
+
 import { cn } from "@/lib/utils";
 import { ClearFiltersButton } from "@/components/ui/ClearFiltersButton";
 import { FilterChip, FilterChips } from "@/components/ui/FilterChip";
@@ -49,9 +62,18 @@ function FilterSelect({
 }
 
 export default function UsersPage() {
-  const currentUser = useAuthStore((s) => s.user);
-  const { users, invites, deleteUser, revokeInvite } = useUsersStore();
-  const tenants = useTenantOptions();
+  const currentUser = useActorUser();
+  const { users: allUsers, invites: allInvites, removeUserAs, revokeInvite } = useUsersStore();
+  const partners = usePartnersStore((s) => s.partners);
+  const { canWrite } = useAccess();
+  const writer = canWrite("user_management");
+  const partnerViewer = isPartnerRoleKey(currentUser?.role);
+  // A partner admin sees only their own organisation; Zeno staff see everyone.
+  const users = useMemo(() => (currentUser ? visibleTo(currentUser, allUsers) : []), [currentUser, allUsers]);
+  const invites = useMemo(() => (currentUser ? visibleTo(currentUser, allInvites) : []), [currentUser, allInvites]);
+  const allTenants = useTenantOptions();
+  const tenants = partnerViewer ? allTenants.filter((t) => t.id === currentUser?.partnerId) : allTenants;
+  const ctx = { users: allUsers, partners };
 
   const [search, setSearch] = useState("");
   const [partnerFilter, setPartnerFilter] = useState("");
@@ -123,14 +145,16 @@ export default function UsersPage() {
               />
             </div>
 
-            <FilterSelect
-              value={partnerFilter}
-              onChange={(v) => { setPartnerFilter(v); setPage(1); }}
-              label="Filter by partner"
-            >
-              <option value="">All Partners</option>
-              {tenants.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </FilterSelect>
+            {!partnerViewer && (
+              <FilterSelect
+                value={partnerFilter}
+                onChange={(v) => { setPartnerFilter(v); setPage(1); }}
+                label="Filter by partner"
+              >
+                <option value="">All Partners</option>
+                {tenants.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </FilterSelect>
+            )}
 
             <FilterSelect
               value={roleFilter}
@@ -138,7 +162,7 @@ export default function UsersPage() {
               label="Filter by role"
             >
               <option value="">All Roles</option>
-              {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+              {(Object.keys(ROLE_LABELS) as UserRole[]).filter((r) => !partnerViewer || isPartnerRoleKey(r)).map((r) => (
                 <option key={r} value={r}>{ROLE_LABELS[r]}</option>
               ))}
             </FilterSelect>
@@ -152,12 +176,12 @@ export default function UsersPage() {
             </span>
           </div>
 
-          <button
+          {writer && <button
             onClick={() => setInviteOpen(true)}
             className="shrink-0 inline-flex items-center gap-2 rounded-xl bg-[#167C3C] px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#12662F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#167C3C]/40 focus-visible:ring-offset-2"
           >
             <Plus className="w-4 h-4" /> Invite User
-          </button>
+          </button>}
         </div>
 
         {/* The active filters as chips; × removes one. The search shows in its own box. */}
@@ -203,12 +227,18 @@ export default function UsersPage() {
                 )}
 
                 {paginated.map((u) => {
-                  const isSelf = u.id === currentUser?.id;
+                  const deleteBlock = currentUser ? checkDelete(currentUser, u, ctx) : "";
+                  const primary = primaryOf(u, partners);
+                  const custom = isCustom(u);
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-5 py-4 font-semibold text-slate-800 whitespace-nowrap">{u.name}</td>
                       <td className="px-5 py-4 text-slate-500">{u.email}</td>
-                      <td className="px-5 py-4 text-slate-600 whitespace-nowrap">{ROLE_LABELS[u.role]}</td>
+                      <td className="px-5 py-4 text-slate-600 whitespace-nowrap">
+                        {ROLE_LABELS[u.role]}
+                        {primary && <span title={`${primary.name}'s primary admin: can't be deleted or downgraded`} className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">Primary admin</span>}
+                        {custom && <span title={customDiff(u)} className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">Custom</span>}
+                      </td>
                       <td className="px-5 py-4 text-slate-500 whitespace-nowrap">
                         {tenantLabel(tenants, u.partnerId)}
                       </td>
@@ -228,7 +258,7 @@ export default function UsersPage() {
                         {format(new Date(u.createdAt), "d MMM yyyy")}
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
+                        {writer && <div className="flex items-center gap-2">
                           <button
                             onClick={() => setEditUser(u)}
                             aria-label={`Edit ${u.name}`}
@@ -239,14 +269,14 @@ export default function UsersPage() {
                           </button>
                           <button
                             onClick={() => setDeleteTarget(u)}
-                            disabled={isSelf}
+                            disabled={!!deleteBlock}
                             aria-label={`Delete ${u.name}`}
-                            title={isSelf ? "You can't delete your own account" : "Delete user"}
+                            title={deleteBlock || "Delete user"}
                             className="grid place-items-center w-9 h-9 rounded-full bg-red-50 text-red-500 transition-colors hover:bg-red-100 disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   );
@@ -273,7 +303,7 @@ export default function UsersPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      <div className="flex items-center gap-2">
+                      {writer && <div className="flex items-center gap-2">
                         <button
                           onClick={() => { setInviteLink(inv); setLinkCopied(false); }}
                           aria-label={`Show invite link for ${inv.email}`}
@@ -290,7 +320,7 @@ export default function UsersPage() {
                         >
                           <X className="w-4 h-4" />
                         </button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}
@@ -320,9 +350,10 @@ export default function UsersPage() {
         user={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
-          if (deleteTarget) {
-            deleteUser(deleteTarget.id);
-            toast.info("User deleted", `${deleteTarget.name} can no longer sign in.`);
+          if (deleteTarget && currentUser) {
+            const err = removeUserAs(currentUser, deleteTarget.id);
+            if (err) toast.error("Not deleted", err);
+            else toast.info("User deleted", `${deleteTarget.name} can no longer sign in.`);
           }
           setDeleteTarget(null);
         }}

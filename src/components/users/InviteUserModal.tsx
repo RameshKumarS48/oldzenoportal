@@ -4,14 +4,23 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, UserPlus } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { toast } from "@/store/toast";
-import { PermissionSummary } from "@/components/users/PermissionSummary";
+import { PermissionMatrix } from "@/components/users/PermissionMatrix";
 import { useTenantOptions } from "@/lib/tenants";
 import { useUsersStore } from "@/store/users";
+import { usePartnersStore } from "@/store/partners";
 import type { PendingInvite } from "@/store/users";
-import { ROLE_LABELS } from "@/lib/mock/users";
+import { ROLE_LABELS, INTERNAL_TENANT } from "@/lib/mock/users";
 import type { UserRole } from "@/lib/mock/users";
+import { grantable, isPartnerRoleKey, roleDefaults, type Permission } from "@/lib/access-model";
+import { checkInvite, checkRoleTenant } from "@/lib/users/rules";
+import { useActorUser } from "@/lib/users/actor";
 
-const ROLE_OPTIONS = (Object.keys(ROLE_LABELS) as UserRole[]);
+/** The roles this person may hand out: partner admins only partner roles; only a Super Admin makes Super Admins. */
+export function roleOptions(actorRole: UserRole | undefined): UserRole[] {
+  const all = Object.keys(ROLE_LABELS) as UserRole[];
+  if (isPartnerRoleKey(actorRole)) return all.filter((r) => isPartnerRoleKey(r));
+  return all.filter((r) => r !== "zeno_super_admin" || actorRole === "zeno_super_admin");
+}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* The dialog sits on a tinted panel so the fields read as white cut-outs,
@@ -69,7 +78,15 @@ interface InviteUserModalProps {
 
 export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteUserModalProps) {
   const createInvite = useUsersStore((s) => s.createInvite);
-  const tenants = useTenantOptions();
+  const users = useUsersStore((s) => s.users);
+  const invites = useUsersStore((s) => s.invites);
+  const partners = usePartnersStore((s) => s.partners);
+  const actor = useActorUser();
+  const partnerActor = isPartnerRoleKey(actor?.role);
+  const allTenants = useTenantOptions();
+  // A partner admin adds people to their own organisation only.
+  const tenants = partnerActor ? allTenants.filter((t) => t.id === actor?.partnerId) : allTenants;
+  const ROLE_OPTIONS = roleOptions(actor?.role);
 
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
@@ -78,12 +95,14 @@ export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteU
   const [partnerId, setPartnerId] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [perms, setPerms] = useState<Permission[]>([]);
+  const [dropped, setDropped] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setStep(1); setName(""); setEmail("");
-    setRole("partner_user"); setPartnerId(""); setError(""); setSending(false);
-  }, [open]);
+    setRole("partner_user"); setPartnerId(partnerActor ? actor?.partnerId ?? "" : ""); setError(""); setSending(false);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = name.trim() !== "" && EMAIL_RE.test(email.trim()) && partnerId !== "";
 
@@ -91,16 +110,29 @@ export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteU
     if (!name.trim()) return setError("Enter their full name.");
     if (!EMAIL_RE.test(email.trim())) return setError("That email address doesn't look right.");
     if (!partnerId) return setError("Choose the tenant they belong to.");
+    if (!actor) return;
+    const pair = checkRoleTenant(actor, role, partnerId);
+    if (pair) return setError(pair);
+    // The role's defaults, minus anything the inviter can't grant themselves.
+    const can = grantable(actor, role);
+    const defaults = roleDefaults(role);
+    const start = role === "zeno_super_admin" ? defaults : defaults.filter((p) => can.has(p));
+    setPerms(start);
+    setDropped(start.length < defaults.length);
     setError("");
     setStep(2);
   };
 
   const handleSend = async () => {
+    if (!actor) return;
+    const err = checkInvite(actor, { email, name, role, partnerId, permissions: perms }, { users, partners, invites });
+    if (err) return setError(err);
     setError("");
     setSending(true);
     try {
       const invite = await createInvite({
         email: email.trim(), name: name.trim(), role, partnerId, invitedBy,
+        ...(role === "zeno_super_admin" ? {} : { permissions: perms }),
       });
       onInvited(invite);
       toast.success("Invite created", `Share the link with ${name.trim()} so they can set up their account.`);
@@ -119,7 +151,7 @@ export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteU
     <Modal
       open={open}
       onClose={onClose}
-      className={DIALOG_PANEL}
+      className={step === 2 ? "bg-[#EDF0F1] max-w-2xl" : DIALOG_PANEL}
       title={
         <DialogHeading icon={UserPlus} tint="bg-[#FBE3DC] text-[#C4340A]">
           Invite User, Step {step} of 2
@@ -154,21 +186,34 @@ export function InviteUserModal({ open, onClose, invitedBy, onInvited }: InviteU
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <SelectField label="Role" value={role} onChange={(v) => setRole(v as UserRole)}>
+              <SelectField label="Role" value={role} onChange={(v) => { setRole(v as UserRole); if (!isPartnerRoleKey(v) && !partnerActor) setPartnerId(INTERNAL_TENANT); setError(""); }}>
                 {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </SelectField>
-              <SelectField
-                label="Tenant"
-                value={partnerId}
-                onChange={(v) => { setPartnerId(v); setError(""); }}
-                placeholder="Select Tenant"
-              >
-                {tenants.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-              </SelectField>
+              {partnerActor ? (
+                <div>
+                  <p className={LABEL}>Organisation</p>
+                  <p className="py-3 text-sm text-slate-700">{tenants[0]?.label ?? "–"}</p>
+                </div>
+              ) : (
+                <SelectField
+                  label="Tenant"
+                  value={partnerId}
+                  onChange={(v) => { setPartnerId(v); setError(""); }}
+                  placeholder="Select Tenant"
+                >
+                  {tenants.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                </SelectField>
+              )}
             </div>
           </>
         ) : (
-          <PermissionSummary role={role} />
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              <strong>{ROLE_LABELS[role]}</strong> starts with these. Tick or untick features for {name.trim() || "this person"} without changing the role.
+            </p>
+            {dropped && <p className="text-xs text-amber-700">Some of the role&apos;s defaults are beyond what you can grant, so they were left out.</p>}
+            {actor && <PermissionMatrix role={role} value={perms} onChange={(p) => { setPerms(p); setError(""); }} granter={actor} />}
+          </div>
         )}
 
         {error && <p className="text-sm text-red-600">{error}</p>}

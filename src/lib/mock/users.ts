@@ -1,3 +1,5 @@
+import type { Permission } from "@/lib/access-model";
+
 export type UserRole =
   | "zeno_super_admin"
   | "zeno_admin"
@@ -19,6 +21,8 @@ export interface AppUser {
   /** Tenant this user belongs to, "zeno" for internal roles, else a partner id. */
   partnerId?: string;
   customPermissions?: Array<{ module: string; actions: string[] }>;
+  /** This user's own feature permissions. Missing = their role's defaults (see access-model.ts). */
+  permissions?: Permission[];
 }
 
 /**
@@ -29,8 +33,8 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   zeno_super_admin:    "Super Admin",
   zeno_admin:          "Internal User",
   zeno_support:        "Internal Viewer",
-  partner_super_admin: "External Admin",
-  partner_user:        "External Viewer",
+  partner_super_admin: "Partner Admin",
+  partner_user:        "Partner Viewer",
 };
 
 /** The internal tenant every Zeno staff account belongs to. */

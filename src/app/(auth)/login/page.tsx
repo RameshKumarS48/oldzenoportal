@@ -1,5 +1,7 @@
 "use client";
 
+import { landingFor } from "@/lib/access-model";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -62,7 +64,7 @@ export default function LoginPage() {
   const [, setTick] = useState(0);
 
   useEffect(() => {
-    if (hasHydrated && user) router.replace("/vehicle-tracking");
+    if (hasHydrated && user) router.replace(landingFor(user)?.path ?? "/vehicle-tracking");
   }, [hasHydrated, user, router]);
 
   useEffect(() => {
@@ -97,7 +99,7 @@ export default function LoginPage() {
       setBusy(false);
       if (!auth.success) return setError(auth.error ?? "Couldn't sign you in.");
       clearChallenge();
-      router.push("/vehicle-tracking");
+      router.push(landingFor(useAuthStore.getState().user)?.path ?? "/vehicle-tracking");
     });
   };
 

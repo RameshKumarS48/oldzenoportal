@@ -1,0 +1,297 @@
+/**
+ * The Portal's access model, the single source of truth for who can see and do
+ * what. Pure (no stores), so the users store, the screens and the rule checks
+ * share it; src/lib/access.ts adds the hook for the signed-in user.
+ *
+ * Permissions are per feature (module) and split into read (`_ro`) and write
+ * (`_rw`). Each ROLE carries DEFAULT permissions; each user can then be given
+ * their own list (AppUser.permissions) without changing their role, so two
+ * people can get Swap Station Pricing without becoming Super Admins.
+ * Super Admin always has everything. Partner users can only ever hold
+ * PARTNER_FEATURES. Nobody can grant a permission they don't hold themselves.
+ *
+ * A module may gate more than one tab: Swap Audit and Swap Transactions share
+ * `swap_info`; `vehicle` covers Vehicle and Battery Tracking; `scanner` and
+ * `batteries` are the Provision vehicle / Provision battery CTAs.
+ */
+
+import type { UserRole } from "@/lib/mock/users";
+
+export const ACCESS_MODULES = [
+  "vehicle",
+  "scanner",
+  "swap_info",
+  "wallet_info",
+  "pricing",
+  "charging",
+  "dashboards",
+  "batteries",
+  "partners",
+  "user_management",
+] as const;
+
+export type AccessModule = (typeof ACCESS_MODULES)[number];
+export type Permission = `${AccessModule}_ro` | `${AccessModule}_rw`;
+
+/** What a role can do with one module. */
+export type AccessLevel = "read_write" | "read_only" | "none";
+
+export interface RoleDefinition {
+  id: number;
+  name: string;
+  permissions: Permission[];
+}
+
+/**
+ * Each role's DEFAULT permissions: what a new user of that role starts with.
+ * A user's own list (AppUser.permissions) replaces these once set. Super Admin
+ * always has everything.
+ */
+export const ROLES: RoleDefinition[] = [
+  {
+    id: 1,
+    name: "Super Admin",
+    permissions: [
+      "vehicle_ro", "vehicle_rw",
+      "scanner_ro", "scanner_rw",
+      "swap_info_ro", "swap_info_rw",
+      "wallet_info_ro", "wallet_info_rw",
+      "pricing_ro", "pricing_rw",
+      "charging_ro", "charging_rw",
+      "dashboards_ro", "dashboards_rw",
+      "batteries_ro", "batteries_rw",
+      "partners_ro", "partners_rw",
+      "user_management_ro", "user_management_rw",
+    ],
+  },
+  {
+    id: 2,
+    name: "Internal User",
+    permissions: [
+      "vehicle_ro", "vehicle_rw",
+      "scanner_ro", "scanner_rw",
+      "swap_info_ro", "swap_info_rw",
+      "wallet_info_ro", "wallet_info_rw",
+      "pricing_ro", "pricing_rw",
+      "charging_ro", "charging_rw",
+      "dashboards_ro", "dashboards_rw",
+      "batteries_ro", "batteries_rw",
+      "partners_ro", "partners_rw",
+    ],
+  },
+  {
+    id: 3,
+    name: "Internal Viewer",
+    permissions: ["vehicle_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "batteries_ro", "partners_ro"],
+  },
+  {
+    id: 4,
+    name: "Partner Admin",
+    permissions: ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"],
+  },
+  {
+    id: 5,
+    name: "Partner Viewer",
+    permissions: ["vehicle_ro", "pricing_ro"],
+  },
+];
+
+/** Bridges the stored `UserRole` string keys onto the numeric role ids above. */
+export const ROLE_ID_BY_KEY: Record<UserRole, number> = {
+  zeno_super_admin:    1,
+  zeno_admin:          2,
+  zeno_support:        3,
+  partner_super_admin: 4,
+  partner_user:        5,
+};
+
+/** The reverse map, used when a form hands back a role by id. */
+export const ROLE_KEY_BY_ID: Record<number, UserRole> = Object.fromEntries(
+  Object.entries(ROLE_ID_BY_KEY).map(([key, id]) => [id, key as UserRole])
+) as Record<number, UserRole>;
+
+/** Feature names as people know them (User Management's permission matrix). */
+export const MODULE_LABELS: Record<AccessModule, string> = {
+  vehicle:         "Vehicle & Battery Tracking",
+  scanner:         "Vehicle Provisioning",
+  swap_info:       "Swap Transactions & Audit",
+  wallet_info:     "Wallet Transactions",
+  pricing:         "Swap Station Pricing",
+  charging:        "Zeno Charging Network",
+  dashboards:      "Dashboards",
+  batteries:       "Battery Provisioning",
+  partners:        "Partners",
+  user_management: "User Management",
+};
+
+export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = {
+  read_write: "Read Write",
+  read_only:  "Read Only",
+  none:       "No Access",
+};
+
+/** Badge styling per level, mirroring the reference design's green-on-pale chips. */
+export const ACCESS_LEVEL_BADGE: Record<AccessLevel, string> = {
+  read_write: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  read_only:  "bg-slate-100 text-slate-600 border-slate-200",
+  none:       "bg-slate-50 text-slate-400 border-slate-200",
+};
+
+// ── Lookups ──────────────────────────────────────────────────────────────────
+
+export function roleDefinition(role: UserRole | string | undefined): RoleDefinition | undefined {
+  if (!role) return undefined;
+  const id = ROLE_ID_BY_KEY[role as UserRole];
+  return id ? ROLES.find((r) => r.id === id) : undefined;
+}
+
+/** Display name for a role, straight from the access table. */
+export function roleName(role: UserRole | string | undefined): string {
+  return roleDefinition(role)?.name ?? "–";
+}
+
+export function permissionsFor(role: UserRole | string | undefined): Permission[] {
+  return roleDefinition(role)?.permissions ?? [];
+}
+
+/** Does this role hold an exact grant, e.g. `can(role, "vehicle_rw")`. */
+export function can(role: UserRole | string | undefined, permission: Permission): boolean {
+  return permissionsFor(role).includes(permission);
+}
+
+export function levelFor(role: UserRole | string | undefined, module: AccessModule): AccessLevel {
+  const perms = permissionsFor(role);
+  if (perms.includes(`${module}_rw` as Permission)) return "read_write";
+  if (perms.includes(`${module}_ro` as Permission)) return "read_only";
+  return "none";
+}
+
+/** Can the role open the module at all (read or write)? */
+export function canView(role: UserRole | string | undefined, module: AccessModule): boolean {
+  return levelFor(role, module) !== "none";
+}
+
+/** Can the role change anything in the module? */
+export function canWrite(role: UserRole | string | undefined, module: AccessModule): boolean {
+  return levelFor(role, module) === "read_write";
+}
+
+// ── Per-user permissions ─────────────────────────────────────────────────────
+
+/** Anything that carries a role and maybe its own permission list (an AppUser, an invite). */
+export interface Holder {
+  role: UserRole | string;
+  permissions?: Permission[];
+}
+
+export const ALL_PERMISSIONS: Permission[] = ACCESS_MODULES.flatMap((m) => [`${m}_ro`, `${m}_rw`] as Permission[]);
+
+/** The features a partner user can ever have (partners see their own bikes, pricing, and their own team). */
+export const PARTNER_FEATURES: Permission[] = ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"];
+
+export const isPartnerRoleKey = (role: UserRole | string | undefined) => role === "partner_super_admin" || role === "partner_user";
+
+/** Write implies read; known grants only, in feature order. */
+export function normalise(perms: readonly string[]): Permission[] {
+  const set = new Set(perms);
+  for (const p of perms) if (p.endsWith("_rw")) set.add(p.replace(/_rw$/, "_ro"));
+  return ALL_PERMISSIONS.filter((p) => set.has(p));
+}
+
+/** A role's defaults, normalised. */
+export const roleDefaults = (role: UserRole | string | undefined): Permission[] =>
+  role === "zeno_super_admin" ? ALL_PERMISSIONS : normalise(permissionsFor(role));
+
+/** What a user can actually do: Super Admin = everything, else their own list or their role's defaults. */
+export function effectivePermissions(u: Holder | undefined | null): Permission[] {
+  if (!u) return [];
+  if (u.role === "zeno_super_admin") return ALL_PERMISSIONS;
+  const base = u.permissions ?? permissionsFor(u.role);
+  return normalise(isPartnerRoleKey(u.role) ? base.filter((p) => PARTNER_FEATURES.includes(p as Permission)) : base);
+}
+
+export function levelIn(perms: readonly Permission[], module: AccessModule): AccessLevel {
+  if (perms.includes(`${module}_rw` as Permission)) return "read_write";
+  if (perms.includes(`${module}_ro` as Permission)) return "read_only";
+  return "none";
+}
+
+/** Does this user's list differ from their role's defaults? */
+export function isCustom(u: Holder): boolean {
+  if (u.role === "zeno_super_admin" || !u.permissions) return false;
+  const a = effectivePermissions(u).join(","), b = effectivePermissions({ role: u.role }).join(",");
+  return a !== b;
+}
+
+/** The most a granter may give a user of `targetRole`: what they hold themselves, and partner features only for partners. */
+export function grantable(granter: Holder, targetRole: UserRole | string): Set<Permission> {
+  const mine = effectivePermissions(granter);
+  return new Set(isPartnerRoleKey(targetRole) ? mine.filter((p) => PARTNER_FEATURES.includes(p)) : mine);
+}
+
+const permText = (p: Permission) => `${MODULE_LABELS[p.replace(/_r[ow]$/, "") as AccessModule]} ${p.endsWith("_rw") ? "Write" : "Read"}`;
+
+/**
+ * A new permission list for a user, checked against who is setting it. Only
+ * what changed has to be grantable: a row the granter can't touch keeps
+ * whatever it already had. Null = fine.
+ */
+export function checkPermissions(next: readonly Permission[], prev: readonly Permission[], granter: Holder, targetRole: UserRole | string): string | null {
+  if (targetRole === "zeno_super_admin") return null; // full access, nothing to choose
+  const n = normalise(next);
+  if (n.length === 0) return "Give at least one feature, or deactivate the user instead.";
+  if (isPartnerRoleKey(targetRole)) {
+    const outside = n.find((p) => !PARTNER_FEATURES.includes(p));
+    if (outside) return `Partner users can't have ${permText(outside)}.`;
+  }
+  const can = grantable(granter, targetRole);
+  const before = new Set(prev);
+  const changed = [...n.filter((p) => !before.has(p)), ...[...before].filter((p) => !n.includes(p))];
+  const bad = changed.find((p) => !can.has(p));
+  return bad ? `You can't grant ${permText(bad)}: you don't have it.` : null;
+}
+
+// ── Routes ───────────────────────────────────────────────────────────────────
+
+/**
+ * Dome's tabs, in sidebar order, each tied to the module that gates it. More
+ * routes than modules: Swap Audit is a second view of swap data and rides on
+ * `swap_info` rather than getting a module of its own.
+ */
+export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
+  { prefix: "/vehicle-tracking",       module: "vehicle" },
+  { prefix: "/battery-tracking",     module: "vehicle" },
+  { prefix: "/swap-transactions",    module: "swap_info" },
+  { prefix: "/swap-audit",           module: "swap_info" },
+  { prefix: "/wallet-transactions",  module: "wallet_info" },
+  { prefix: "/swap-station-pricing", module: "pricing" },
+  { prefix: "/zeno-charging",        module: "charging" },
+  { prefix: "/dashboards",           module: "dashboards" },
+  { prefix: "/partners",             module: "partners" },
+  { prefix: "/users",                module: "user_management" },
+];
+
+/** The module a dome route belongs to, or null for routes outside the model. */
+export function moduleForPath(pathname: string): AccessModule | null {
+  const match = [...ROUTE_MODULES]
+    .sort((a, b) => b.prefix.length - a.prefix.length)
+    .find((r) => pathname === r.prefix || pathname.startsWith(r.prefix + "/"));
+  return match?.module ?? null;
+}
+
+/** Where someone lands after signing in: the first page they can open, in sidebar order. */
+const LANDING_ORDER: { path: string; module: AccessModule; label: string }[] = [
+  { path: "/dashboards", module: "dashboards", label: "Dashboards" },
+  { path: "/vehicle-tracking", module: "vehicle", label: "Vehicle Tracking" },
+  { path: "/swap-transactions", module: "swap_info", label: "Swap Transactions" },
+  { path: "/wallet-transactions", module: "wallet_info", label: "Wallet Transactions" },
+  { path: "/zeno-charging", module: "charging", label: "Zeno Charging Network" },
+  { path: "/swap-station-pricing", module: "pricing", label: "Swap Station Pricing" },
+  { path: "/partners", module: "partners", label: "Partners" },
+  { path: "/users", module: "user_management", label: "User Management" },
+];
+
+export function landingFor(u: Holder | undefined | null): { path: string; label: string } | null {
+  const perms = effectivePermissions(u);
+  return LANDING_ORDER.find((l) => levelIn(perms, l.module) !== "none") ?? null;
+}

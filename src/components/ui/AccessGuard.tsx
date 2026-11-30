@@ -1,7 +1,9 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
-import { useAccess, MODULE_LABELS } from "@/lib/access";
+import Link from "next/link";
+import { useAccess, MODULE_LABELS, landingFor } from "@/lib/access";
+import { useActorUser } from "@/lib/users/actor";
 import type { AccessModule } from "@/lib/access";
 
 /**
@@ -15,7 +17,9 @@ export function AccessGuard({
   module: AccessModule;
   children: React.ReactNode;
 }) {
-  const { canView, roleName } = useAccess();
+  const { canView } = useAccess();
+  const actor = useActorUser();
+  const home = landingFor(actor);
 
   if (!canView(module)) {
     return (
@@ -24,9 +28,11 @@ export function AccessGuard({
           <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
           <h2 className="font-semibold text-slate-700 mb-1">Access Denied</h2>
           <p className="text-sm text-slate-500">
-            {MODULE_LABELS[module]} isn&apos;t available to the{" "}
-            <span className="font-medium text-slate-600">{roleName}</span> role.
+            You don&apos;t have access to {MODULE_LABELS[module]}. Ask an admin in User Management if you need it.
           </p>
+          {home && (
+            <Link href={home.path} className="mt-3 inline-block text-sm font-semibold text-zeno-teal hover:underline">Go to {home.label}</Link>
+          )}
         </div>
       </main>
     );
