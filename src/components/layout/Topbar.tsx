@@ -1,14 +1,11 @@
 "use client";
 
-import { LogOut, Settings, User, RefreshCw, Sun, Moon } from "lucide-react";
+import { LogOut, Settings, User, Sun, Moon } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
-import { useActualsStore } from "@/store/actuals";
 import { useThemeStore } from "@/store/theme";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
-import { cn } from "@/lib/utils";
-import { toast } from "@/store/toast";
 import { ROLE_LABELS } from "@/lib/mock/users";
 import type { UserRole } from "@/lib/mock/users";
 
@@ -21,20 +18,7 @@ export function Topbar({ title, actions }: TopbarProps) {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const router = useRouter();
-  const sync = useActualsStore((s) => s.sync);
-  const isLoading = useActualsStore((s) => s.isLoading);
-  const lastSyncedAt = useActualsStore((s) => s.lastSyncedAt);
   const { theme, toggle } = useThemeStore();
-
-  const handleSync = async () => {
-    await sync();
-    const { error, weeks } = useActualsStore.getState();
-    if (error) {
-      toast.error("Sync failed", `${error.replace(/^Error:\s*/, "")}. The figures below are the last ones that loaded.`);
-    } else {
-      toast.success("Data synced", `${weeks.length} weeks of actuals are up to date.`);
-    }
-  };
 
   const handleLogout = () => {
     logout();
@@ -59,16 +43,6 @@ export function Topbar({ title, actions }: TopbarProps) {
 
       <div className="flex items-center gap-2">
         <span className="text-sm text-white/50 mr-1">{format(new Date(), "d MMM yyyy")}</span>
-
-        <button
-          onClick={() => void handleSync()}
-          disabled={isLoading}
-          title={lastSyncedAt ? `Last synced ${format(new Date(lastSyncedAt), "HH:mm")}` : "Sync live data"}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white transition-colors text-xs font-medium disabled:opacity-50"
-        >
-          <RefreshCw className={cn("w-3.5 h-3.5", isLoading && "animate-spin")} />
-          <span>{isLoading ? "Syncing…" : "Sync"}</span>
-        </button>
 
         <Link href="/settings" title="Settings">
           <button className="p-2 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors">
