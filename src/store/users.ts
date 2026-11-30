@@ -139,10 +139,17 @@ export const useUsersStore = create<UsersState>()(
     }),
     {
       name: "zeno-users",
-      // Bump whenever SEED_USERS changes so existing browsers re-seed instead of
-      // rehydrating a stale roster and silently missing the new accounts.
-      version: 2,
-      migrate: () => ({ users: SEED_USERS, invites: [] }),
+      // Bump whenever SEED_USERS changes. From v3 on, a bump keeps everyone a
+      // browser already has (invited, added by the Partners tab) and only adds
+      // seed accounts it's missing, matched by email.
+      version: 3,
+      migrate: (persisted, version) => {
+        if (version < 2) return { users: SEED_USERS, invites: [] };
+        const old = persisted as { users?: AppUser[]; invites?: PendingInvite[] } | undefined;
+        const users = old?.users ?? [];
+        const have = new Set(users.map((u) => u.email.toLowerCase()));
+        return { users: [...users, ...SEED_USERS.filter((u) => !have.has(u.email.toLowerCase()))], invites: old?.invites ?? [] };
+      },
     }
   )
 );

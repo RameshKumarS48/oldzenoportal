@@ -77,4 +77,5 @@ export const SEED_USERS: AppUser[] = [
   { id: "u24", name: "Peter Mutiso",    email: "peter.m@m-kopa.com",        role: "partner_user",         status: "inactive",  createdAt: "2026-08-12", partnerId: "mkopa",     emailVerified: true },
   { id: "u25", name: "Alice Njoki",     email: "alice.n@4gcapital.com",     role: "partner_super_admin",  status: "active",    createdAt: "2026-08-20", partnerId: "4g",        emailVerified: true },
   { id: "u26", name: "Joan Kimani",     email: "joan.k@fortuneauto.ke",     role: "partner_user",         status: "active",    createdAt: "2026-09-02", partnerId: "fortune",   emailVerified: true },
+  { id: "u27", name: "Ramesh Kumar",    email: "ramesh.kumar@zeno.earth",   role: "zeno_super_admin",     status: "active",    createdAt: "2026-11-30", partnerId: "zeno",      emailVerified: true },
 ];
