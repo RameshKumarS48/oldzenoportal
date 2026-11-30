@@ -9,8 +9,9 @@ import { Tabs } from "@/components/ui/tabs";
 import { ReceiveShipment } from "@/components/battery-provisioning/ReceiveShipment";
 import { BringUpStorage, type BringUpSub } from "@/components/battery-provisioning/BringUpStorage";
 import { RepairQuarantine, type RepairSub } from "@/components/battery-provisioning/RepairQuarantine";
+import { Deployment } from "@/components/battery-provisioning/Deployment";
 
-type Module = "shipment" | "bringup" | "repair";
+type Module = "shipment" | "bringup" | "deployment" | "repair";
 
 /**
  * Battery Provisioning: the ops app's Battery Onboarding module in the Portal,
@@ -43,6 +44,7 @@ export default function BatteryProvisioningPage() {
           tabs={[
             { key: "shipment", label: "Receive Shipment" },
             { key: "bringup", label: "Bring-up & Storage" },
+            { key: "deployment", label: "Deployment" },
             { key: "repair", label: "Repair & Quarantine" },
           ]}
         />
@@ -51,6 +53,7 @@ export default function BatteryProvisioningPage() {
           <BringUpStorage sub={bringSub} onSub={setBringSub} serial={serial} onSerial={setSerial}
             onRetest={(s) => { setMod("repair"); setRepairSub("retest"); setSerial(s); }} />
         )}
+        {mod === "deployment" && <Deployment />}
         {mod === "repair" && <RepairQuarantine sub={repairSub} onSub={setRepairSub} serial={serial} onSerial={setSerial} />}
       </main>
     </AccessGuard>

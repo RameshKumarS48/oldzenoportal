@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Tabs } from "@/components/ui/tabs";
@@ -193,6 +194,7 @@ function Storage({ serial, onSerial }: { serial: string | null; onSerial: (s: st
   return (
     <Section title="Register for Storage" hint={`After Bring-up 1/2, and again each time a stored battery is recharged. A stored battery is Charge due after ${CHARGE_DUE_DAYS} days without a charge.`}>
       <SerialField id="st-serial" initial={serial ?? ""} found={serial} onFind={(s) => { setTried(false); setCharged(false); onSerial(s); }} onClear={() => onSerial(null)} />
+      {!serial && <ChargeDueList onPick={(s) => { setTried(false); setCharged(false); onSerial(s); }} />}
       {serial && check && (
         <>
           <BatteryCard serial={serial} battery={battery} step={check.ok ? (check.value === "first" ? "First registration" : "Recharge") : undefined} />
@@ -248,5 +250,36 @@ function Storage({ serial, onSerial }: { serial: string | null; onSerial: (s: st
         </>
       )}
     </Section>
+  );
+}
+
+/** Screen 2.3: stored batteries past the charge limit, oldest charge first. A pick opens the recharge. */
+function ChargeDueList({ onPick }: { onPick: (serial: string) => void }) {
+  const canAct = useCanAct();
+  const data = useBatteries();
+  const due = (data?.rows ?? [])
+    .filter((b) => b.status === "storage" && b.chargeDue)
+    .sort((a, b) => (b.storage?.daysSinceCharge ?? 0) - (a.storage?.daysSinceCharge ?? 0));
+  if (!data) return null;
+  return (
+    <div className="rounded-lg border border-orange-200 bg-orange-50/50">
+      <div className="flex items-center justify-between gap-3 border-b border-orange-100 px-4 py-2.5">
+        <p className="text-sm font-semibold text-orange-800">Charge due · {due.length}</p>
+        <Link href="/battery-tracking?status=storage&flag=charge" className="text-xs font-semibold text-zeno-teal hover:underline">See in Battery Tracking</Link>
+      </div>
+      {due.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">Every stored battery has been charged in the last {CHARGE_DUE_DAYS} days.</p> : (
+        <ul className="max-h-60 divide-y divide-orange-100 overflow-auto">
+          {due.map((b) => (
+            <li key={b.serialNo} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+              <span>
+                <span className="font-mono font-semibold text-slate-800">{b.serialNo}</span>
+                <span className="ml-2 text-xs text-slate-500">{b.storage?.daysSinceCharge} days since last charge · {b.shipment?.warehouse ?? "–"}</span>
+              </span>
+              <Button size="sm" variant="outline" disabled={!canAct} onClick={() => onPick(b.serialNo)}>Recharge</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   BRINGUP_CHECKLIST, QUARANTINE_CHECKLIST, REPAIR_CHECKLIST, bringUpCheck, checkBatteryCount, checkMaintenance, checkNotes,
   checkReasons, checkReceivedOn, checkSerial, checkShipmentNumber, checklistDone, completeBringUp, completeQuarantine, completeRepair,
   failBringUp, newBattery, quarantine, quarantineCheck, recharge, registerStorage, repairCheck, retestCheck, retire, retireCheck,
-  retireConfirmed, sendForRepair, storageCheck, storageDays, wordCount,
+  retireConfirmed, sendForRepair, storageCheck, storageDays, wordCount, detect, withChargeDue,
 } from "../src/lib/battery-provisioning/rules";
 
 const failures: string[] = [];
@@ -100,6 +100,27 @@ check("quarantine pass → back to Active", completeQuarantine(q, { performed: "
 const qStored = quarantine(stored, ["Capacity Failure"], "", "cells drift under load badly", a);
 check("quarantine pass (not deployed before) → ready_2", completeQuarantine(qStored, { performed: "x", parts: "", notes: "" }, a).status === "ready_2");
 check("retire → retired", retire(q, "Beyond Repair", "", a).status === "retired");
+
+// ── Deployment (automatic) ──
+const r2 = at("ready_2");
+const viaBike = detect(r2, { type: "vehicle", vin: "VIN1" }, now);
+check("ready_2 in a bike → Active", viaBike.outcome === "activated" && viaBike.record.status === "active" && viaBike.record.firstDeployedAt === now);
+check("activation logs the change and the asset", viaBike.record.events[0].to === "active" && viaBike.record.events[0].who === "System" && viaBike.record.asset?.type === "vehicle");
+check("ready_2 in a network station → Active", detect(r2, { type: "station", code: "BS0025", slot: 3 }, now).record.status === "active");
+check("ready_2 at a bring-up bench → stays ready_2", detect(r2, { type: "station", code: "BU-W1", slot: 1 }, now).record.status === "ready_2");
+check("storage battery detected → stays, flagged for review", (() => { const r = detect(at("storage"), { type: "vehicle", vin: "VIN1" }, now); return r.record.status === "storage" && r.outcome === "review" && r.record.events[0].text.includes("check this battery"); })());
+check("active battery moved → stays active, logs out + in", (() => { const moved = detect({ ...viaBike.record }, { type: "station", code: "BS0025", slot: 2 }, now + 1000); return moved.record.status === "active" && moved.record.events[0].text.startsWith("Put into") && moved.record.events[1].text.startsWith("Taken out") && moved.record.firstDeployedAt === now; })());
+check("quarantined battery detected → stays quarantined", detect(at("quarantine"), { type: "vehicle", vin: "VIN1" }, now).record.status === "quarantine");
+
+// ── Charge due, fixed at 30 days ──
+const DAY = 86_400_000;
+const storedAt = (lastChargeDaysAgo: number) => ({ ...at("storage"), storage: { registeredAt: now - 90 * DAY, lastChargeAt: now - lastChargeDaysAgo * DAY, charges: 1, daysInStorage: 0, daysSinceCharge: 0 } });
+const dueNow = withChargeDue(storedAt(31), now);
+check("31 days → Charge due with day counts", dueNow.chargeDue && dueNow.storage?.daysSinceCharge === 31 && dueNow.storage.daysInStorage === 90);
+check("Charge due raised once in the log", dueNow.events.filter((e) => e.text.startsWith("Charge due:")).length === 1 && withChargeDue(dueNow, now + DAY).events.filter((e) => e.text.startsWith("Charge due:")).length === 1);
+check("30 days → not due", !withChargeDue(storedAt(30), now).chargeDue);
+check("recharge clears it", !withChargeDue(recharge(dueNow, a), now).chargeDue);
+check("not in storage → untouched", withChargeDue(at("active"), now).chargeDue === false);
 
 // ── Field rules ──
 check("serial required", !!checkSerial(" "));

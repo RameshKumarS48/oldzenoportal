@@ -282,10 +282,88 @@ export function retire<T extends Provisioning>(b: T, type: RetiredType, notes: s
     log(b, { type: "retired", from: b.status, to: "retired", text: `Retired this · ${type}.${extra}` }, a));
 }
 
-/** Days in storage / since the last charge, as of `now`, and whether Charge due applies (Screen 2.3). */
+/** Days in storage / since the last charge, as of `now`, and whether Charge due applies (Screen 2.3: more than CHARGE_DUE_DAYS, fixed at 30). */
 export function storageDays(s: Provisioning["storage"], now: number) {
   if (!s) return null;
   const inStorage = Math.floor((now - s.registeredAt) / DAY_MS);
   const sinceCharge = Math.floor((now - (s.lastChargeAt ?? s.registeredAt)) / DAY_MS);
   return { inStorage, sinceCharge, due: sinceCharge > CHARGE_DUE_DAYS };
+}
+
+// ── Deployment (automatic) ───────────────────────────────────────────────────
+
+/**
+ * Swap stations used only for bring-up. A battery reported in one of these is
+ * logged but never made Active (PRD: "Swap stations used only for bring-up are
+ * excluded from auto-Active detection"). The real list is still an open
+ * question in the PRD; these two stand in for it.
+ */
+export const BRINGUP_ONLY_STATIONS = [
+  { code: "BU-W1", name: "Bring-up bench · Warehouse 1" },
+  { code: "BU-W2", name: "Bring-up bench · Warehouse 2" },
+] as const;
+export const isBringUpOnly = (code: string) => BRINGUP_ONLY_STATIONS.some((s) => s.code === code);
+
+export type Detection = { type: "vehicle"; vin: string } | { type: "station"; code: string; slot: number };
+const assetText = (d: Detection) => (d.type === "vehicle" ? `vehicle ${d.vin}` : `battery station ${d.code} · slot ${d.slot}`);
+
+export type DetectResult = { record: BatteryRecord; outcome: "activated" | "logged" | "review" };
+
+/**
+ * What the system does when the Zeno backend reports a battery inside a bike or
+ * a swap station. Deployment-ready 2/2 + a bike or a network station = Active,
+ * with the first deployment date. Anything else is logged and keeps its state;
+ * a battery that hasn't finished Bring-up 2/2 is flagged in its log for review
+ * (an open question in the PRD).
+ */
+export function detect(b: BatteryRecord, d: Detection, now: number): DetectResult {
+  const sys: Actor = { who: "System", now };
+  const type = d.type === "vehicle" ? "vehicle" : "station";
+  const events: BatteryEvent[] = [];
+  if (b.asset) {
+    const prev: Detection = b.asset.type === "vehicle" ? { type: "vehicle", vin: b.asset.vin } : { type: "station", code: b.asset.code, slot: b.asset.slot };
+    events.push(log(b, { type: prev.type === "vehicle" ? "vehicle" : "station", text: `Taken out of ${assetText(prev)}.` }, sys));
+  }
+  const asset = d.type === "vehicle" ? { type: "vehicle" as const, vin: d.vin } : { type: "station" as const, code: d.code, slot: d.slot };
+  const counts = b.status === "ready_2" && !(d.type === "station" && isBringUpOnly(d.code));
+
+  if (counts) {
+    events.push(log(b, { type, from: "ready_2", to: "active", text: `Put into ${assetText(d)}. First deployment: the battery is now Active.` }, sys));
+    return { record: withEvents({ ...b, asset, status: "active", firstDeployedAt: b.firstDeployedAt ?? now, lastSeen: fmtSeen(now) }, ...events), outcome: "activated" };
+  }
+  const early = ["pre_bringup", "ready_1", "storage"].includes(b.status) && !(d.type === "station" && isBringUpOnly(d.code));
+  const note = d.type === "station" && isBringUpOnly(d.code)
+    ? " Bring-up station: doesn't count as deployment."
+    : early ? ` Detected before Bring-up 2/2 (status ${STATUS_LABELS[b.status]}): check this battery.`
+    : b.status === "quarantine" || b.status === "retired" ? ` Detected while ${STATUS_LABELS[b.status]}: check this battery.` : "";
+  events.push(log(b, { type, text: `Put into ${assetText(d)}.${note}` }, sys));
+  return { record: withEvents({ ...b, asset, lastSeen: fmtSeen(now) }, ...events), outcome: early || b.status === "quarantine" || b.status === "retired" ? "review" : "logged" };
+}
+
+/** Last Seen in Battery Tracking's format: "30 Nov 2026 10:05", UTC. */
+function fmtSeen(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
+  return `${p(d.getUTCDate())} ${m} ${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
+// ── Charge due (Screen 2.3), fixed at CHARGE_DUE_DAYS for now ─────────────────
+
+/**
+ * A stored battery as of `now`: its day counts, the Charge due flag, and the
+ * System log entry that raised it (added once per gap, dated the day the limit
+ * was passed). A battery that isn't in storage is returned as it is.
+ */
+export function withChargeDue<T extends Provisioning>(b: T, now: number): T {
+  if (b.status !== "storage" || !b.storage) return b;
+  const d = storageDays(b.storage, now)!;
+  const next: T = { ...b, chargeDue: d.due, storage: { ...b.storage, daysInStorage: d.inStorage, daysSinceCharge: d.sinceCharge } };
+  if (!d.due) return next;
+  const since = b.storage.lastChargeAt ?? b.storage.registeredAt;
+  const raisedAt = since + (CHARGE_DUE_DAYS + 1) * DAY_MS;
+  const already = b.events.some((e) => e.who === "System" && e.text.startsWith("Charge due:") && e.at >= since);
+  if (already) return next;
+  const raised: BatteryEvent = { at: raisedAt, type: "storage", who: "System", location: "", text: `Charge due: more than ${CHARGE_DUE_DAYS} days since the last storage charge.` };
+  return { ...next, events: [...b.events, raised].sort((x, y) => y.at - x.at) };
 }

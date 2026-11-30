@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { batteriesAt, type BatteryRecord } from "@/lib/mock/battery-tracking";
 import { seedShipments } from "@/lib/mock/battery-provisioning";
 import { applyEdits, useBatteryProvisioningStore, type Shipment } from "@/store/battery-provisioning";
-import { storageDays } from "@/lib/battery-provisioning/rules";
+import { withChargeDue } from "@/lib/battery-provisioning/rules";
 
 type Loaded = { rows: BatteryRecord[]; loadedAt: number };
 
@@ -33,11 +33,8 @@ export function useBatteries(): Loaded | null {
   return useMemo(() => {
     if (!base) return null;
     const known = new Set(base.rows.map((b) => b.serialNo));
-    // A stored battery's days run on from when it was saved; Charge due follows them (Screen 2.3).
-    const fresh = (b: BatteryRecord): BatteryRecord => {
-      const d = b.status === "storage" ? storageDays(b.storage, base.loadedAt) : null;
-      return d && b.storage ? { ...b, chargeDue: d.due, storage: { ...b.storage, daysInStorage: d.inStorage, daysSinceCharge: d.sinceCharge } } : b;
-    };
+    // A stored battery's days run on from when it was saved; Charge due (and its log entry) follows them (Screen 2.3).
+    const fresh = (b: BatteryRecord): BatteryRecord => withChargeDue(b, base.loadedAt);
     const created = Object.values(changed).map(fresh).filter((b) => !known.has(b.serialNo)).sort((a, b) => (b.events[0]?.at ?? 0) - (a.events[0]?.at ?? 0));
     return { ...base, rows: [...created, ...base.rows.map((b) => (changed[b.serialNo] ? fresh(changed[b.serialNo]) : b))] };
   }, [base, changed]);
