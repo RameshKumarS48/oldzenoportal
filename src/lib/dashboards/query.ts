@@ -121,6 +121,10 @@ function measure(reg: Registry, m: Measure, scope: Scope, days: number[] | null,
       const key = `${metric.id}:${scope.groups.map((g) => g.value).join("|")}:${list[0] ?? "now"}:${list.length}:${hour ?? ""}`;
       return round(Math.min(0.999, metric.calc.base + (hash(key) - 0.5) * 2 * metric.calc.spread) * 100, "%");
     }
+    if (metric.calc.type === "value") {
+      const key = `${metric.id}:${scope.groups.map((g) => g.value).join("|")}:${list[0] ?? "now"}:${list.length}:${hour ?? ""}`;
+      return round(metric.calc.base * (1 + (hash(key) - 0.5) * 2 * metric.calc.spread), metric.unit);
+    }
     return measure(reg, { record: m.record, fn: "sum", field: metric.calc.field }, scope, days, hour);
   }
   const field = scope.record.fields.find((f) => f.id === m.field);

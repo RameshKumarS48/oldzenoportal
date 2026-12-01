@@ -6,7 +6,7 @@ import { REGISTRY_SEED as reg } from "../src/lib/dashboards/registry-seed";
 import { DASHBOARD_SEED } from "../src/lib/dashboards/seed";
 import { autoTitle, lower, cardRecords, cardSplitOptions, dashFilterFor, dashFilterOptions, measureError, measureOptions, resolveField, splitOptions } from "../src/lib/dashboards/registry";
 import { addCardError, canEdit, canSee, cardErrors, cardKey, copyName, layoutRank, LIMITS, nameError, tidyCard } from "../src/lib/dashboards/rules";
-import { searchRegistry, searchValues, subCategories } from "../src/lib/dashboards/search";
+import { kpiCategories, kpiItem, kpisIn, kpiSubcategories, searchRegistry, searchValues, subCategories } from "../src/lib/dashboards/search";
 import { effectiveView, maxSplits, shapeOf, viewsFor, VIEW_LABELS } from "../src/lib/dashboards/shape";
 import { allowedGrains, autoGrain, buckets, compareRange, customRangeError, daysIn, effectiveGrain, resolveRange } from "../src/lib/dashboards/time";
 import { isEmpty, runQuery, type Result } from "../src/lib/dashboards/query";
@@ -168,7 +168,7 @@ check("search is paged", searchRegistry(reg, "", { canView: all, pageSize: 10 })
 check("second page differs", searchRegistry(reg, "", { canView: all, pageSize: 10, page: 1 }).items[0].key !== searchRegistry(reg, "", { canView: all, pageSize: 10 }).items[0].key);
 check("a record is found by the start of its name", searchRegistry(reg, "swa", { canView: all }).items[0].label.startsWith("Swap"));
 check("a number field is found and pre-set to total", searchRegistry(reg, "kwh", { canView: all }).items.some((i) => i.kind === "number" && i.measure.fn === "sum"));
-check("a named metric is found", searchRegistry(reg, "uptime", { canView: all }).items[0].kind === "metric");
+check("a named metric is found (after the KPI that uses it)", searchRegistry(reg, "uptime", { canView: all }).items.some((i) => i.kind === "metric") && searchRegistry(reg, "uptime", { canView: all }).items[0].kind === "kpi");
 check("data you can't open is not listed", !searchRegistry(reg, "wallet", { canView: (id) => id !== "wallet_transactions" }).items.some((i) => i.measure.record === "wallet_transactions"));
 check("no match is empty", searchRegistry(reg, "zzzz", { canView: all }).items.length === 0);
 check("record-only search skips fields", searchRegistry(reg, "amount", { canView: all, only: "record" }).items.length === 0);
@@ -224,14 +224,29 @@ check("every metric points at a record", reg.metrics.every((m) => reg.records.so
 
 // ── Sub-categories ──
 const swapSubs = subCategories(reg, "swaps")!;
-check("sub: all swaps is the count", swapSubs.all.label === "All swaps" && swapSubs.all.measure.fn === "count" && !swapSubs.all.filter);
+check("sub: all swaps is the count", swapSubs.all.label === "All swaps" && swapSubs.all.measure.fn === "count" && !swapSubs.all.filters);
 check("sub: swap numbers and metric", ["kWh billed", "Points charged", "Swap duration", "Swap success rate"].every((l) => swapSubs.measures.some((m) => m.label === l)));
 check("sub: swap groups come from status", swapSubs.groupField?.id === "status" && swapSubs.groups.map((g) => g.label).includes("Completed"));
-check("sub: a group is a filtered count", swapSubs.groups.every((g) => g.measure.fn === "count" && g.filter?.values?.length === 1 && g.filter.field.field === "status"));
+check("sub: a group is a filtered count", swapSubs.groups.every((g) => g.measure.fn === "count" && g.filters?.[0]?.values?.length === 1 && g.filters[0].field.field === "status"));
 check("sub: stations skip the long name list", subCategories(reg, "stations")?.groupField?.id === "status");
 check("sub: general fields never groups", reg.records.every((r) => !["region", "country", "partner", "seller", "tenant"].includes(subCategories(reg, r.id)?.groupField?.id ?? "")));
-check("sub: group cards are valid", reg.records.every((r) => (subCategories(reg, r.id)?.groups ?? []).every((g) => cardErrors(reg, { id: "", kind: "chart", measures: [g.measure], overTime: false, splits: [], filters: [g.filter!], time: {} }, "2026-12-01").length === 0)));
+check("sub: group cards are valid", reg.records.every((r) => (subCategories(reg, r.id)?.groups ?? []).every((g) => cardErrors(reg, { id: "", kind: "chart", measures: [g.measure], overTime: false, splits: [], filters: g.filters!, time: {} }, "2026-12-01").length === 0)));
 check("sub: unknown record", subCategories(reg, "nope") === null);
+
+// ── KPI catalogue ──
+const kpis = reg.kpis ?? [];
+check("kpi: 70 KPIs", kpis.length === 70);
+check("kpi: unique ids", new Set(kpis.map((k) => k.id)).size === kpis.length);
+check("kpi: every category is in the order list", kpis.every((k) => (reg.categories ?? []).includes(k.category)));
+check("kpi: categories listed in order, empty ones hidden", kpiCategories(reg, all).map((c) => c.name).join() === (reg.categories ?? []).filter((c) => kpis.some((k) => k.category === c)).join());
+check("kpi: every KPI makes a valid card", kpis.every((k) => { const it = kpiItem(k); return cardErrors(reg, card([it.measure], { filters: it.filters ?? [], splits: it.splits ?? [], title: it.title }), today).length === 0; }));
+check("kpi: Swap > Swap Transactions > Successful swaps is Swaps where Completed", (() => { const k = kpisIn(reg, "Swap", "Swap Transactions", all)[0]; return k?.name === "Successful swap transactions" && k.measure.record === "swaps" && k.filters?.[0]?.values?.[0] === "Completed"; })());
+check("kpi: subcategories with counts", kpiSubcategories(reg, "Customer", all).find((s) => s.name === "Customer Churn")?.count === 2);
+check("kpi: every KPI draws a number", kpis.every((k) => { const r = runQuery(reg, card([k.measure], { filters: k.filters ?? [] }), ctx); return r.type === "value" && Number.isFinite(r.value) && r.value >= 0; }));
+check("kpi: hidden when the record can't be seen", kpiCategories(reg, (id) => id !== "tampering_alerts").every((c) => c.name !== "Security & Compliance"));
+check("kpi: search finds KPIs with their place", searchRegistry(reg, "churn", { canView: all }).items.some((i) => i.kind === "kpi" && i.sub === "Customer › Customer Churn"));
+check("kpi: stand-in metrics not listed twice in search", !searchRegistry(reg, "arpu", { canView: all }).items.some((i) => i.kind === "metric"));
+check("kpi: records-only search has no KPIs", !searchRegistry(reg, "swap", { canView: all, only: "record" }).items.some((i) => i.kind === "kpi"));
 
 if (failures.length) {
   console.error(`${failures.length} check(s) failed:\n- ${failures.join("\n- ")}`);

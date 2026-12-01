@@ -6,6 +6,7 @@
  */
 import type { AccessModule } from "@/lib/access";
 import type { Field, Link, NamedMetric, RecordType, Registry } from "./types";
+import { KPI_CATEGORIES, KPI_METRICS, KPIS } from "./kpi-seed";
 
 const REGIONS = ["Nairobi", "Nyeri", "Nanyuki", "Mombasa", "Kisumu", "Nakuru", "Kampala"];
 const COUNTRIES = ["Kenya", "Uganda", "India"];
@@ -179,7 +180,7 @@ const METRICS: NamedMetric[] = [
     definition: "Audit sessions with a Compliant verdict, as a share of all audited sessions." },
 ];
 
-export const REGISTRY_SEED: Registry = { records: RECORDS, metrics: METRICS };
+export const REGISTRY_SEED: Registry = { records: RECORDS, metrics: [...METRICS, ...KPI_METRICS], kpis: KPIS, categories: KPI_CATEGORIES };
 
 /**
  * The registry with every Partner / Tenant field listing the partners from the

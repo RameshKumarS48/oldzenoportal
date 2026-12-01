@@ -83,12 +83,23 @@ export function CardEditor({ dashboard, me, ctx, start, onClose }: { dashboard: 
   function pickData(item: SearchItem) {
     const previous = first?.record;
     const fresh = !first;
-    // A group ("Completed swaps") replaces any filter on the same field; other filters stay.
     const sameRecord = previous === item.measure.record;
+    const time = sameRecord ? draft.time : { ...draft.time, field: undefined };
+    // A KPI is a whole card: its measure, filters, splits and heading replace what was there.
+    if (item.kind === "kpi") {
+      const keepTitle = draft.title && draft.title !== getKpiTitle(draft);
+      apply({ ...draft, measures: [item.measure], filters: item.filters ?? [], splits: item.splits ?? [], title: keepTitle ? draft.title : item.title, overTime: kind === "chart" ? startsOverTime(registry, item.measure.record) : draft.overTime, time }, previous);
+      return;
+    }
+    // A group ("Completed swaps") replaces any filter on the same field; other filters stay.
     const kept = sameRecord ? draft.filters : [];
-    const filters = item.filter ? [...kept.filter((f) => refKey(f.field) !== refKey(item.filter!.field)), item.filter] : kept;
-    apply({ ...draft, filters, measures: [item.measure, ...draft.measures.slice(1)], overTime: kind === "chart" && fresh ? startsOverTime(registry, item.measure.record) : draft.overTime, time: previous === item.measure.record ? draft.time : { ...draft.time, field: undefined } }, previous);
+    const own = item.filters ?? [];
+    const filters = [...kept.filter((f) => !own.some((o) => refKey(o.field) === refKey(f.field))), ...own];
+    apply({ ...draft, filters, measures: [item.measure, ...draft.measures.slice(1)], overTime: kind === "chart" && fresh ? startsOverTime(registry, item.measure.record) : draft.overTime, time }, previous);
   }
+
+  /** The heading a KPI pick gave this card, so picking another KPI can replace it. */
+  function getKpiTitle(card: Card) { return (registry.kpis ?? []).find((k) => k.name === card.title)?.name; }
 
   function close() { if (dirty) setLeaving(true); else onClose(); }
 
@@ -237,7 +248,7 @@ export function CardEditor({ dashboard, me, ctx, start, onClose }: { dashboard: 
     form = (
       <>
         <Row label={kind === "retention" ? "People who did this" : kind === "records" ? "Records" : "Show"}>
-          <Pick value={record?.name ?? null} me={me} only={kind === "chart" ? undefined : "record"} placeholder={kind === "chart" ? "Search records, numbers and metrics" : "Search records"} onPick={pickData} />
+          <Pick value={(kind === "chart" && getKpiTitle(draft)) || record?.name || null} me={me} only={kind === "chart" ? undefined : "record"} placeholder={kind === "chart" ? "Search records, numbers and metrics" : "Search records"} onPick={pickData} />
         </Row>
         {notice && <p role="status" className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">{notice}</p>}
 

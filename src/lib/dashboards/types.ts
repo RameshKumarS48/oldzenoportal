@@ -51,10 +51,27 @@ export interface NamedMetric {
   record: string;
   unit: string;
   definition: string;
-  calc: { type: "rate"; base: number; spread: number } | { type: "sum"; field: string };
+  /** rate: a % · sum: a field's total · value: a stand-in number until engineering maps the KPI to real data. */
+  calc: { type: "rate"; base: number; spread: number } | { type: "sum"; field: string } | { type: "value"; base: number; spread: number };
 }
 
-export interface Registry { records: RecordType[]; metrics: NamedMetric[] }
+/**
+ * A KPI people track, filed under Category › Subcategory. It is a ready-made
+ * card: a measure on a record, with any filters and splits it needs.
+ */
+export interface Kpi {
+  id: string;
+  name: string;
+  category: string;
+  subcategory: string;
+  /** The data points it is built from, as the business names them. */
+  inputs: string[];
+  measure: Measure;
+  filters?: CardFilter[];
+  splits?: FieldRef[];
+}
+
+export interface Registry { records: RecordType[]; metrics: NamedMetric[]; kpis?: Kpi[]; categories?: string[] }
 
 // ── Cards ────────────────────────────────────────────────────────────────────
 

@@ -3,17 +3,21 @@
  * fields and the named metrics. Paged, so it behaves the same with thirty
  * record types or three thousand. The real backend answers the same call.
  */
-import type { CardFilter, Measure, Registry } from "./types";
+import type { CardFilter, FieldRef, Kpi, Measure, Registry } from "./types";
 
 export interface SearchItem {
-  kind: "record" | "number" | "metric";
+  kind: "kpi" | "record" | "number" | "metric";
   key: string;
   label: string;
   /** What it belongs to or measures, in a few words. */
   sub: string;
   measure: Measure;
-  /** A sub-category that is a group of records ("Completed swaps") keeps only those. */
-  filter?: CardFilter;
+  /** Filters the card starts with: a group ("Completed swaps") or a KPI's own. */
+  filters?: CardFilter[];
+  /** Splits the card starts with (a KPI "by market"). */
+  splits?: FieldRef[];
+  /** The card's heading, for a KPI. */
+  title?: string;
 }
 
 export interface SearchPage { items: SearchItem[]; total: number; hasMore: boolean }
@@ -52,8 +56,13 @@ export function searchRegistry(
     }
   }
   if (q && !opts.only) {
+    for (const k of reg.kpis ?? []) {
+      if (!opts.canView(k.measure.record)) continue;
+      const rank = Math.max(score(k.name, q), score(k.subcategory, q) && 1);
+      if (rank) scored.push({ rank: rank + 0.3, item: kpiItem(k, true) });
+    }
     for (const m of reg.metrics) {
-      if (!opts.canView(m.record)) continue;
+      if (!opts.canView(m.record) || m.id.startsWith("kpi_")) continue;
       const rank = score(m.name, q);
       if (rank) scored.push({ rank: rank + 0.1, item: { kind: "metric", key: `m:${m.id}`, label: m.name, sub: `Metric · ${records.find((r) => r.id === m.record)?.name ?? ""}`, measure: { record: m.record, fn: "metric", metricId: m.id } } });
     }
@@ -104,7 +113,37 @@ export function subCategories(reg: Registry, recordId: string): SubCategories | 
   const field = r.fields.find((f) => f.type === "category" && !GENERAL_FIELDS.has(f.id) && (f.values?.length ?? 0) > 1 && (f.values?.length ?? 0) <= MAX_GROUPS);
   const groups: SearchItem[] = (field?.values ?? []).map((v) => ({
     kind: "record", key: `g:${r.id}:${field!.id}:${v}`, label: v, sub: over, measure: count,
-    filter: { field: { field: field!.id }, values: [v] },
+    filters: [{ field: { field: field!.id }, values: [v] }],
   }));
   return { all, measures, groupField: field && { id: field.id, name: field.name }, groups };
+}
+
+// ── KPI catalogue: Category › Subcategory › KPI ──────────────────────────────
+
+/** A KPI as a pick: its card, ready to add. `where` shows Category › Subcategory (in search results). */
+export function kpiItem(k: Kpi, where = false): SearchItem {
+  return {
+    kind: "kpi", key: `k:${k.id}`, label: k.name,
+    sub: where ? `${k.category} › ${k.subcategory}` : k.measure.fn === "count" ? "Count" : "",
+    measure: k.measure, filters: k.filters, splits: k.splits, title: k.name,
+  };
+}
+
+const visible = (reg: Registry, canView: (recordId: string) => boolean) => (reg.kpis ?? []).filter((k) => canView(k.measure.record));
+
+/** Categories with at least one KPI this person can see, in the catalogue's order, with how many. */
+export function kpiCategories(reg: Registry, canView: (recordId: string) => boolean): { name: string; count: number }[] {
+  const kpis = visible(reg, canView);
+  const order = reg.categories ?? [...new Set(kpis.map((k) => k.category))];
+  return order.map((name) => ({ name, count: kpis.filter((k) => k.category === name).length })).filter((c) => c.count > 0);
+}
+
+/** A category's subcategories, in the order their KPIs are listed, with how many. */
+export function kpiSubcategories(reg: Registry, category: string, canView: (recordId: string) => boolean): { name: string; count: number }[] {
+  const kpis = visible(reg, canView).filter((k) => k.category === category);
+  return [...new Set(kpis.map((k) => k.subcategory))].map((name) => ({ name, count: kpis.filter((k) => k.subcategory === name).length }));
+}
+
+export function kpisIn(reg: Registry, category: string, subcategory: string, canView: (recordId: string) => boolean): Kpi[] {
+  return visible(reg, canView).filter((k) => k.category === category && k.subcategory === subcategory);
 }
