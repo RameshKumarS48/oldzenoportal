@@ -21,7 +21,7 @@ import { useAccess } from "@/lib/access";
 import { fmtEatTime } from "@/lib/pricing/format";
 import { cn } from "@/lib/utils";
 import {
-  act, allowedActions, checkNote, EVENT_LABELS, inDays, lastAction, lastDays, matchesSearch, noteRequired, NOTE_MAX,
+  act, allowedActions, checkNote, EVENT_LABELS, inDays, lastDays, matchesSearch, noteRequired, NOTE_MAX,
   STATUS_LABELS, weekKpis,
 } from "@/lib/orphan-batteries/rules";
 import type { OrphanAction, OrphanAlert, OrphanEventKind, OrphanStatus } from "@/lib/orphan-batteries/types";
@@ -47,11 +47,11 @@ const EVENT_DOT: Record<OrphanEventKind, string> = {
 
 const LABEL = "px-2 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap";
 const ACTION =
-  "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors whitespace-nowrap";
+  "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors whitespace-nowrap";
 const APPROVE =
-  "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-700 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors";
+  "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-emerald-700 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors";
 const REJECT =
-  "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-red-700 bg-red-50 text-red-700 hover:bg-red-100 transition-colors";
+  "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-red-700 bg-red-50 text-red-700 hover:bg-red-100 transition-colors";
 /** The Portal's teal link, lightened in dark mode. */
 const LINK = "font-medium text-zeno-teal dark:text-(--sidebar-text) underline-offset-2 hover:underline rounded";
 const FIELD =
@@ -293,10 +293,10 @@ export function OrphanBatteryTable() {
     <div className="flex flex-col flex-1 min-h-0 gap-4">
       {/* Last 7 days, by detection date. Search and filters don't change these. */}
       <StatGrid>
-        <StatCard label="Detected" sublabel="Last 7 days" value={kpi(kpis?.detected)} />
-        <StatCard label="Approved" sublabel="Last 7 days" value={kpi(kpis?.approved)} valueColor="text-emerald-600" />
-        <StatCard label="Rejected" sublabel="Last 7 days" value={kpi(kpis?.rejected)} />
-        <StatCard label="Investigating" sublabel="Last 7 days" value={kpi(kpis?.investigating)} valueColor="text-blue-600" />
+        <StatCard label="Detected" value={kpi(kpis?.detected)} />
+        <StatCard label="Approved" value={kpi(kpis?.approved)} valueColor="text-emerald-600" />
+        <StatCard label="Rejected" value={kpi(kpis?.rejected)} />
+        <StatCard label="Investigating" value={kpi(kpis?.investigating)} valueColor="text-blue-600" />
       </StatGrid>
 
       {/* Search and filters */}
@@ -326,7 +326,6 @@ export function OrphanBatteryTable() {
         />
 
         {hasFilters && <ClearFiltersButton onClick={clearFilters} />}
-        <span className="ml-auto text-xs text-slate-400">{filtered.length} alert{filtered.length !== 1 ? "s" : ""}</span>
       </div>
 
       {/* The active filters as chips; × removes one. The search shows in its own box. */}
@@ -358,7 +357,7 @@ export function OrphanBatteryTable() {
             <thead className="border-b border-slate-200 bg-slate-50 sticky top-0 z-10">
               <tr>
                 {HEADERS.map((h) => (
-                  <th key={h} className={cn("text-left px-2.5 py-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap", h === "Actions" && "border-l border-slate-200")}>{h}</th>
+                  <th key={h} className={cn("text-left px-2 py-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap", h === "Actions" && "border-l border-slate-200")}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -376,26 +375,25 @@ export function OrphanBatteryTable() {
               )}
               {paginated.map((alert) => {
                 const expanded = expandedId === alert.id;
-                const last = lastAction(alert);
                 const actions = allowedActions(alert.status, canWrite);
                 const toggle = () => setExpandedId(expanded ? null : alert.id);
                 return (
                   <Fragment key={alert.id}>
                     <tr
-                      className={cn("hover:bg-slate-50 transition-colors cursor-pointer align-top", expanded && "bg-slate-50")}
+                      className={cn("hover:bg-slate-50 transition-colors cursor-pointer ", expanded && "bg-slate-50")}
                       onClick={toggle}
                     >
-                      <td className="px-2.5 py-2.5 font-mono text-slate-700 whitespace-nowrap">
+                      <td className="px-2 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                         <CopyButton value={alert.id} label="Alert ID" />
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                      <td className="px-2 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                         <CopyButton value={alert.batterySerial} label="Battery serial" />
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                      <td className="px-2 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         <CopyButton value={alert.imei} label="IMEI" />
                       </td>
                       {/* The BS code opens the station's entry in Zeno Charging Network. */}
-                      <td className="px-2.5 py-2.5 font-mono whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-2 py-2.5 font-mono whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {stationEntry[alert.stationCode] ? (
                           <Link
                             href={`/zeno-charging/${stationEntry[alert.stationCode]}`}
@@ -408,23 +406,16 @@ export function OrphanBatteryTable() {
                           <span className="text-slate-700">{alert.stationCode}</span>
                         )}
                       </td>
-                      <td className="px-2.5 py-2.5 text-slate-600 whitespace-nowrap text-[11px]">
+                      <td className="px-2 py-2.5 text-slate-600 whitespace-nowrap text-[11px]">
                         {fmtEatDay(alert.detectedAt)}
                         <br />
                         <span className="text-slate-400 tabular-nums">{fmtEatTime(alert.detectedAt)}</span>
                       </td>
-                      {/* The status, then who last acted and when. */}
-                      <td className="px-2.5 py-2.5">
+                      {/* Who acted and when is in the row's history. */}
+                      <td className="px-2 py-2.5">
                         <span className={cn(LABEL, STATUS_COLORS[alert.status])}>{STATUS_LABELS[alert.status]}</span>
-                        {last && (
-                          <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
-                            <span className="text-slate-500 break-all">{last.byEmail}</span>
-                            <br />
-                            <span className="tabular-nums whitespace-nowrap">{fmtEatFull(last.at)}</span>
-                          </p>
-                        )}
                       </td>
-                      <td className="px-2.5 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-2 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {canOpenBattery ? (
                           <Link
                             href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}`}
@@ -438,8 +429,8 @@ export function OrphanBatteryTable() {
                         )}
                       </td>
                       {/* A thin divider keeps information and actions apart. */}
-                      <td className="px-2.5 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1 flex-wrap w-[172px]">
+                      <td className="px-2 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1 whitespace-nowrap">
                           {actions.includes("approve") && (
                             <button onClick={() => setTarget({ alert, action: "approve" })} className={APPROVE}>
                               <CheckCircle2 className="w-3 h-3 text-emerald-700" /> Approve
@@ -470,7 +461,7 @@ export function OrphanBatteryTable() {
                             aria-expanded={expanded}
                             aria-label={`History of ${alert.id}`}
                             title="History"
-                            className="ml-auto p-1.5 rounded text-slate-500 hover:bg-slate-100 transition-colors"
+                            className="ml-auto p-1 rounded text-slate-500 hover:bg-slate-100 transition-colors"
                           >
                             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                           </button>
