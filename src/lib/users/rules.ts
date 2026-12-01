@@ -40,6 +40,14 @@ export const LAST_SUPER_ADMIN = "There has to be at least one active Super Admin
 export const SELF_LOCKOUT = "Ask another admin to change your own access.";
 export const NOT_YOURS = "That user isn't in your organisation.";
 
+/** Does `target` hold any access `actor` doesn't? Nobody outranks a Super Admin. */
+export function outranks(target: AppUser, actor: AppUser): boolean {
+  if (actor.role === "zeno_super_admin") return false;
+  const mine = new Set(effectivePermissions(actor));
+  return effectivePermissions(target).some((p) => !mine.has(p));
+}
+export const outranksMessage = (u: AppUser) => `${u.name} has access you don't. Ask a Super Admin.`;
+
 const canManage = (actor: AppUser) => effectivePermissions(actor).includes("user_management_rw");
 const activeSuperAdmins = (users: AppUser[]) => users.filter((u) => u.role === "zeno_super_admin" && u.status === "active");
 
@@ -82,6 +90,8 @@ export function checkEdit(actor: AppUser, before: AppUser, patch: UserPatch, ctx
   const primary = primaryOf(before, ctx.partners);
   if (primary && (after.status !== "active" || after.role !== before.role || after.partnerId !== before.partnerId || !keepsWrite)) return primaryMessage(primary);
   if (actor.id === before.id && (after.status !== "active" || !keepsWrite || after.role !== before.role)) return SELF_LOCKOUT;
+  if (before.role === "zeno_super_admin" && actor.role !== "zeno_super_admin") return "Only a Super Admin can add or change Super Admins.";
+  if (actor.id !== before.id && outranks(before, actor)) return outranksMessage(before);
   if (before.role === "zeno_super_admin" && before.status === "active" && (after.role !== "zeno_super_admin" || after.status !== "active") && activeSuperAdmins(ctx.users).length <= 1) return LAST_SUPER_ADMIN;
   if ((before.role === "zeno_super_admin" || after.role === "zeno_super_admin") && actor.role !== "zeno_super_admin" && (after.role !== before.role || after.status !== before.status)) return "Only a Super Admin can add or change Super Admins.";
   if (after.role !== before.role || after.partnerId !== before.partnerId) {
@@ -98,6 +108,7 @@ export function checkDelete(actor: AppUser, target: AppUser, ctx: Ctx): string |
   if (primary) return primaryMessage(primary);
   if (actor.id === target.id) return "You can't delete your own account.";
   if (target.role === "zeno_super_admin" && actor.role !== "zeno_super_admin") return "Only a Super Admin can add or change Super Admins.";
+  if (outranks(target, actor)) return outranksMessage(target);
   if (target.role === "zeno_super_admin" && target.status === "active" && activeSuperAdmins(ctx.users).length <= 1) return LAST_SUPER_ADMIN;
   return null;
 }

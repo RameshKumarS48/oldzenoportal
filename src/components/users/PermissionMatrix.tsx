@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import {
-  ACCESS_MODULES, MODULE_LABELS, PARTNER_FEATURES, grantable, isPartnerRoleKey, levelIn, normalise, roleDefaults,
+  ACCESS_MODULES, MODULE_LABELS, PARTNER_FEATURES, grantable, isPartnerRoleKey, isViewerRole, levelIn, normalise, roleDefaults,
   type AccessModule, type Holder, type Permission,
 } from "@/lib/access-model";
 import type { UserRole } from "@/lib/mock/users";
@@ -23,11 +23,12 @@ export function PermissionMatrix({ role, value, onChange, granter, prev = [] }: 
 }) {
   const superAdmin = role === "zeno_super_admin";
   const partner = isPartnerRoleKey(role);
+  const viewer = isViewerRole(role);
   const can = grantable(granter, role);
   const defaults = roleDefaults(role);
   const modules = ACCESS_MODULES.filter((m) => !partner || PARTNER_FEATURES.some((p) => p.startsWith(m + "_")));
   const has = (p: Permission) => superAdmin || value.includes(p);
-  const allowedForRole = (p: Permission) => !partner || PARTNER_FEATURES.includes(p);
+  const allowedForRole = (p: Permission) => (!partner || PARTNER_FEATURES.includes(p)) && (!viewer || p.endsWith("_ro"));
   const editable = (p: Permission) => !superAdmin && allowedForRole(p) && (can.has(p) || false);
 
   const toggle = (m: AccessModule, kind: "ro" | "rw", on: boolean) => {
@@ -40,7 +41,7 @@ export function PermissionMatrix({ role, value, onChange, granter, prev = [] }: 
   };
 
   const lockedHint = (p: Permission) =>
-    !allowedForRole(p) ? "Partner users can't have this." : superAdmin ? "Super Admin has full access." : prev.includes(p) !== value.includes(p) ? "" : "You can't grant more than you have.";
+    viewer && p.endsWith("_rw") ? "Viewers can only read." : !allowedForRole(p) ? "Partner users can't have this." : superAdmin ? "Super Admin has full access." : prev.includes(p) !== value.includes(p) ? "" : "You can't grant more than you have.";
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -86,7 +87,7 @@ export function PermissionMatrix({ role, value, onChange, granter, prev = [] }: 
         </tbody>
       </table>
       <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400">
-        {superAdmin ? "Super Admin always has full access." : "Write includes Read. Greyed ticks are beyond what you can grant."}
+        {superAdmin ? "Super Admin always has full access." : viewer ? "Viewers can only read. Greyed ticks are beyond what you can grant." : "Write includes Read. Greyed ticks are beyond what you can grant."}
       </p>
     </div>
   );

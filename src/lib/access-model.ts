@@ -190,6 +190,9 @@ export const ALL_PERMISSIONS: Permission[] = ACCESS_MODULES.flatMap((m) => [`${m
 export const PARTNER_FEATURES: Permission[] = ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"];
 
 export const isPartnerRoleKey = (role: UserRole | string | undefined) => role === "partner_super_admin" || role === "partner_user";
+/** Viewers (Internal Viewer, Partner Viewer) can only ever read. */
+export const isViewerRole = (role: UserRole | string | undefined) => role === "zeno_support" || role === "partner_user";
+const readOnly = (perms: Permission[]) => perms.filter((p) => p.endsWith("_ro"));
 
 /** Write implies read; known grants only, in feature order. */
 export function normalise(perms: readonly string[]): Permission[] {
@@ -207,7 +210,8 @@ export function effectivePermissions(u: Holder | undefined | null): Permission[]
   if (!u) return [];
   if (u.role === "zeno_super_admin") return ALL_PERMISSIONS;
   const base = u.permissions ?? permissionsFor(u.role);
-  return normalise(isPartnerRoleKey(u.role) ? base.filter((p) => PARTNER_FEATURES.includes(p as Permission)) : base);
+  const own = normalise(isPartnerRoleKey(u.role) ? base.filter((p) => PARTNER_FEATURES.includes(p as Permission)) : base);
+  return isViewerRole(u.role) ? readOnly(own) : own;
 }
 
 export function levelIn(perms: readonly Permission[], module: AccessModule): AccessLevel {
@@ -226,8 +230,11 @@ export function isCustom(u: Holder): boolean {
 /** The most a granter may give a user of `targetRole`: what they hold themselves, and partner features only for partners. */
 export function grantable(granter: Holder, targetRole: UserRole | string): Set<Permission> {
   const mine = effectivePermissions(granter);
-  return new Set(isPartnerRoleKey(targetRole) ? mine.filter((p) => PARTNER_FEATURES.includes(p)) : mine);
+  const forRole = isPartnerRoleKey(targetRole) ? mine.filter((p) => PARTNER_FEATURES.includes(p)) : mine;
+  return new Set(isViewerRole(targetRole) ? readOnly(forRole) : forRole);
 }
+
+export const VIEWER_READ_ONLY = "Viewers can only read. Make them an Internal User or Partner Admin to give write access.";
 
 const permText = (p: Permission) => `${MODULE_LABELS[p.replace(/_r[ow]$/, "") as AccessModule]} ${p.endsWith("_rw") ? "Write" : "Read"}`;
 
@@ -244,6 +251,7 @@ export function checkPermissions(next: readonly Permission[], prev: readonly Per
     const outside = n.find((p) => !PARTNER_FEATURES.includes(p));
     if (outside) return `Partner users can't have ${permText(outside)}.`;
   }
+  if (isViewerRole(targetRole) && n.some((p) => p.endsWith("_rw"))) return VIEWER_READ_ONLY;
   const can = grantable(granter, targetRole);
   const before = new Set(prev);
   const changed = [...n.filter((p) => !before.has(p)), ...[...before].filter((p) => !n.includes(p))];

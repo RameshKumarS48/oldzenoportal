@@ -6,9 +6,9 @@
  */
 import type { AppUser } from "../src/lib/mock/users";
 import {
-  ALL_PERMISSIONS, checkPermissions, effectivePermissions, grantable, isCustom, levelIn, normalise, roleDefaults, type Permission,
+  VIEWER_READ_ONLY, ALL_PERMISSIONS, checkPermissions, effectivePermissions, grantable, isCustom, levelIn, normalise, roleDefaults, type Permission,
 } from "../src/lib/access-model";
-import { canSee, checkDelete, checkEdit, checkInvite, checkRoleTenant, primaryOf, visibleTo, type Ctx } from "../src/lib/users/rules";
+import { outranks, canSee, checkDelete, checkEdit, checkInvite, checkRoleTenant, primaryOf, visibleTo, type Ctx } from "../src/lib/users/rules";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean) => { if (!ok) failures.push(name); };
@@ -89,6 +89,24 @@ check("last super admin can't be downgraded", checkEdit(u("y", { role: "zeno_sup
 check("a second super admin can be removed", !checkDelete(sa, sa2, ctx));
 check("internal user can't change a super admin", checkEdit(iuUM, sa2, { status: "inactive" }, ctx) === "Only a Super Admin can add or change Super Admins.");
 check("name rule on edit", !!checkEdit(sa, iu, { name: "A" }, ctx));
+
+// ── Viewers read-only; can't manage someone above you; internal users add partner users ──
+check("internal viewer stored write is dropped", effectivePermissions({ role: "zeno_support", permissions: ["pricing_ro", "pricing_rw"] }).join() === "pricing_ro");
+check("partner viewer stored write is dropped", effectivePermissions({ role: "partner_user", permissions: ["vehicle_ro", "vehicle_rw"] }).join() === "vehicle_ro");
+check("can't give a viewer write", checkPermissions(["vehicle_ro", "vehicle_rw"], [], sa, "zeno_support") === VIEWER_READ_ONLY);
+check("partner admin can't give a partner viewer write", checkPermissions(["vehicle_ro", "vehicle_rw"], [], watuAdmin, "partner_user") === VIEWER_READ_ONLY);
+check("grantable for viewers is read only", [...grantable(sa, "zeno_support")].every((p) => p.endsWith("_ro")));
+check("internal user with UM can add a partner admin", !checkInvite(iuUM, { email: "pa@watu.co.ke", name: "Partner A", role: "partner_super_admin", partnerId: "watu", permissions: ["vehicle_ro", "vehicle_rw", "user_management_ro", "user_management_rw"] }, { ...ctx, invites: [] }));
+check("internal user with UM can add a partner viewer", !checkInvite(iuUM, { email: "pv@watu.co.ke", name: "Partner V", role: "partner_user", partnerId: "watu", permissions: ["vehicle_ro"] }, { ...ctx, invites: [] }));
+check("internal user with UM can add an internal viewer", !checkInvite(iuUM, { email: "iv2@x.com", name: "Viewer Two", role: "zeno_support", partnerId: "zeno", permissions: ["pricing_ro"] }, { ...ctx, invites: [] }));
+check("internal user can't add a super admin", checkInvite(iuUM, { email: "s3@x.com", name: "Super Three", role: "zeno_super_admin", partnerId: "zeno", permissions: [] }, { ...ctx, invites: [] }) === "Only a Super Admin can add or change Super Admins.");
+const umOnly = u("umo", { permissions: ["user_management_ro", "user_management_rw", "pricing_ro"] });
+const ctx2: Ctx = { users: [...users, umOnly], partners };
+check("outranks: internal user has access umOnly lacks", outranks(iu, umOnly) && !outranks(iv, iuUM));
+check("can't edit someone above you", checkEdit(umOnly, iu, { name: "User IU" }, ctx2) === "User iu has access you don't. Ask a Super Admin.");
+check("can't delete someone above you", checkDelete(umOnly, iu, ctx2) === "User iu has access you don't. Ask a Super Admin.");
+check("can edit someone at or below you", !checkEdit(iuUM, iv, { name: "Viewer V" }, ctx));
+check("super admin is never outranked", !outranks(sa2, sa));
 
 if (failures.length) {
   console.error(`✗ ${failures.length} failed:\n  - ${failures.join("\n  - ")}`);

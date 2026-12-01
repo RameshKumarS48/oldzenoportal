@@ -23,7 +23,7 @@ import { useActorUser } from "@/lib/users/actor";
 import { usePartnersStore } from "@/store/partners";
 import { useAccess } from "@/lib/access";
 import { isCustom, isPartnerRoleKey, effectivePermissions, MODULE_LABELS, ACCESS_MODULES, levelIn } from "@/lib/access-model";
-import { checkDelete, primaryOf, visibleTo } from "@/lib/users/rules";
+import { checkDelete, checkEdit, primaryOf, visibleTo } from "@/lib/users/rules";
 
 /** "Pricing: Read + Write (default none) · …": how a user differs from their role. */
 function customDiff(u: AppUser): string {
@@ -228,6 +228,7 @@ export default function UsersPage() {
 
                 {paginated.map((u) => {
                   const deleteBlock = currentUser ? checkDelete(currentUser, u, ctx) : "";
+                  const editBlock = currentUser ? checkEdit(currentUser, u, {}, ctx) : "";
                   const primary = primaryOf(u, partners);
                   const custom = isCustom(u);
                   return (
@@ -261,9 +262,10 @@ export default function UsersPage() {
                         {writer && <div className="flex items-center gap-2">
                           <button
                             onClick={() => setEditUser(u)}
+                            disabled={!!editBlock}
                             aria-label={`Edit ${u.name}`}
-                            title="Edit user"
-                            className="grid place-items-center w-9 h-9 rounded-full bg-blue-50 text-blue-500 transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                            title={editBlock || "Edit user"}
+                            className="grid place-items-center w-9 h-9 rounded-full bg-blue-50 text-blue-500 transition-colors hover:bg-blue-100 disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
