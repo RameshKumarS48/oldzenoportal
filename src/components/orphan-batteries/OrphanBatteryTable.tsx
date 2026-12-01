@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle, ArrowRight, BatteryWarning, CheckCircle2, ChevronDown, ChevronUp, MessageSquarePlus, RotateCcw, Search, XCircle,
+  AlertTriangle, BatteryWarning, CheckCircle2, ChevronDown, ChevronUp, MessageSquarePlus, RotateCcw, Search, XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -201,7 +201,7 @@ function History({ alert }: { alert: OrphanAlert }) {
 
 // ── Main view ────────────────────────────────────────────────────────────────
 
-const HEADERS = ["Alert ID", "Battery serial", "IMEI", "Swap station", "Detected (EAT)", "Status", "Battery", "Actions"];
+const HEADERS = ["Alert ID", "Battery serial", "IMEI", "Swap station", "Detected (EAT)", "Status", "Actions"];
 
 export function OrphanBatteryTable() {
   const user = useAuthStore((s) => s.user);
@@ -386,8 +386,19 @@ export function OrphanBatteryTable() {
                       <td className="px-2 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                         <CopyButton value={alert.id} label="Alert ID" />
                       </td>
-                      <td className="px-2 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                        <CopyButton value={alert.batterySerial} label="Battery serial" />
+                      {/* The serial opens the battery's page in Battery Tracking. */}
+                      <td className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {canOpenBattery ? (
+                          <Link
+                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}`}
+                            aria-label={`Open battery ${alert.batterySerial} in Battery Tracking`}
+                            className={LINK}
+                          >
+                            {alert.batterySerial}
+                          </Link>
+                        ) : (
+                          <span className="text-slate-600">{alert.batterySerial}</span>
+                        )}
                       </td>
                       <td className="px-2 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         <CopyButton value={alert.imei} label="IMEI" />
@@ -414,19 +425,6 @@ export function OrphanBatteryTable() {
                       {/* Who acted and when is in the row's history. */}
                       <td className="px-2 py-2.5">
                         <span className={cn(LABEL, STATUS_COLORS[alert.status])}>{STATUS_LABELS[alert.status]}</span>
-                      </td>
-                      <td className="px-2 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {canOpenBattery ? (
-                          <Link
-                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}`}
-                            aria-label={`View battery ${alert.batterySerial} in Battery Tracking`}
-                            className={cn(LINK, "inline-flex items-center gap-1 text-[11px]")}
-                          >
-                            View battery <ArrowRight className="w-3 h-3" />
-                          </Link>
-                        ) : (
-                          <span className="text-slate-300">–</span>
-                        )}
                       </td>
                       {/* A thin divider keeps information and actions apart. */}
                       <td className="px-2 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
