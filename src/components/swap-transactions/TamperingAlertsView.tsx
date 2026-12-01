@@ -40,14 +40,6 @@ const VIOLATION_LABELS: Record<ViolationType, string> = {
   suspected_tampering:           "Suspected Tampering",
 };
 
-const VIOLATION_COLORS: Record<ViolationType, string> = {
-  battery_mismatch:              "bg-amber-50 text-amber-700",
-  unexpected_battery_movement:   "bg-blue-50 text-blue-700",
-  swap_validation_failure:       "bg-orange-50 text-orange-700",
-  twin_station_abuse:            "bg-red-50 text-red-700",
-  suspected_tampering:           "bg-rose-100 text-rose-800",
-};
-
 const STATUS_COLORS: Record<AlertStatus, string> = {
   pending:      "bg-amber-50 text-amber-700",
   approved:     "bg-emerald-50 text-emerald-700",
@@ -616,7 +608,7 @@ export function TamperingAlertsView() {
           <table className="w-full text-xs min-w-[1100px]">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                {["Alert ID", "Customer / Vehicle", "Battery(s)", "Station", "Detected", "Violation", "Offence", "Penalty", "Status", "Actions"].map((h) => (
+                {["Customer", "Vehicle", "Battery", "Station", "Detected (local)", "Status", "Offence", "Penalty", "Actions"].map((h) => (
                   <th key={h} className={cn("text-left px-3 py-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap", h === "Actions" && "border-l border-slate-200")}>{h}</th>
                 ))}
               </tr>
@@ -624,7 +616,7 @@ export function TamperingAlertsView() {
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="text-center py-16">
+                  <td colSpan={9} className="text-center py-16">
                     <ShieldAlert className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="text-slate-400">No alerts match your filters</p>
                   </td>
@@ -646,20 +638,18 @@ export function TamperingAlertsView() {
                       )}
                       onClick={() => toggleRow(alert.id)}
                     >
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {rfidActive && <Ban className="w-3 h-3 text-red-500 inline mr-1.5" />}
-                        <CopyButton value={alert.id} label="Alert ID" />
-                      </td>
                       <td className="px-3 py-2.5">
-                        <p className="font-medium text-slate-700">
+                        <p className="font-medium text-slate-700 whitespace-nowrap">
+                          {rfidActive && <Ban className="w-3 h-3 text-red-500 inline mr-1.5" aria-label="RFID disabled" />}
                           <CopyButton value={alert.customerName} label="Customer name" />
                         </p>
-                        {/* The vehicle shows its last 8 characters but copies in full. */}
                         <p className="text-slate-400 text-[11px] whitespace-nowrap">
                           <CopyButton value={alert.customerId} label="Customer ID" />
-                          <span className="mx-2.5">·</span>
-                          <CopyButton value={alert.vehicleId} label="Vehicle ID">{alert.vehicleId.slice(-8)}</CopyButton>
                         </p>
+                      </td>
+                      {/* The vehicle shows its last 8 characters but copies in full. */}
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                        <CopyButton value={alert.vehicleId} label="Vehicle ID">{alert.vehicleId.slice(-8)}</CopyButton>
                       </td>
                       <td className="px-3 py-2.5 text-slate-500">
                         {alert.batteryIds.map((b) => (
@@ -681,12 +671,9 @@ export function TamperingAlertsView() {
                         <span className="text-slate-400">{new Date(alert.detectedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
                       </td>
                       <td className="px-3 py-2.5">
-                        <span className={cn(LABEL, VIOLATION_COLORS[alert.violationType])}>
-                          {VIOLATION_LABELS[alert.violationType]}
+                        <span className={cn(LABEL, STATUS_COLORS[alert.status])}>
+                          {STATUS_LABELS[alert.status]}
                         </span>
-                        {alert.isDoubleBill && (
-                          <span className={cn(LABEL, "mt-1 inline-block bg-red-50 text-red-700")}>Double Bill</span>
-                        )}
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         <span className={cn(
@@ -702,11 +689,6 @@ export function TamperingAlertsView() {
                         {alert.penaltyApplied
                           ? <span className="font-semibold text-emerald-700">KES {alert.penaltyAmountKES?.toLocaleString()}</span>
                           : <span className="text-slate-300">–</span>}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span className={cn(LABEL, STATUS_COLORS[alert.status])}>
-                          {STATUS_LABELS[alert.status]}
-                        </span>
                       </td>
                       {/* A thin divider keeps information and actions apart. */}
                       <td className="px-3 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
