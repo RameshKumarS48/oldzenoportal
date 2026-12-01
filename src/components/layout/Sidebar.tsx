@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  ChevronLeft, ChevronRight, Grid3X3, BatteryCharging, ArrowLeftRight, ScanSearch, Wallet, Tags, Users, LogOut, PlugZap, LayoutDashboard, Building2, Bike,
+  ChevronLeft, ChevronRight, Grid3X3, BatteryCharging, ArrowLeftRight, ScanSearch, Wallet, Tags, Users, LogOut, PlugZap, LayoutDashboard, Building2, Bike, BatteryWarning,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ const NAV: Entry[] = [
     kind: "section", id: "transactions", label: "Transactions", icon: ArrowLeftRight, items: [
       { href: "/swap-transactions", label: "Swap Transactions", icon: ArrowLeftRight, module: "swap_info" },
       { href: "/swap-audit", label: "Swap Audit", icon: ScanSearch, module: "swap_info" },
+      { href: "/orphan-batteries", label: "Orphan Battery", icon: BatteryWarning, module: "swap_info" },
       { href: "/wallet-transactions", label: "Wallet Transactions", icon: Wallet, module: "wallet_info" },
     ],
   },

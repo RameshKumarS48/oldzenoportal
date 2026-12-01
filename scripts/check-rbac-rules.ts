@@ -47,7 +47,7 @@ check("can't grant what you don't hold", checkPermissions(["user_management_rw"]
 check("pricing-only user can't grant dashboards", !!checkPermissions(["dashboards_ro"], [], pricingOnly, "zeno_admin"));
 check("rows you can't touch keep their value", !checkPermissions(["pricing_rw", "partners_rw"], ["partners_ro", "partners_rw"], pricingOnly, "zeno_admin"));
 check("can't remove what you can't grant", !!checkPermissions(["pricing_rw"], ["pricing_ro", "pricing_rw", "partners_ro"], pricingOnly, "zeno_admin"));
-check("partner features only for partners", checkPermissions(["swap_info_ro"], [], sa, "partner_user") === "Partner users can't have Swap Transactions & Audit Read.");
+check("partner features only for partners", checkPermissions(["swap_info_ro"], [], sa, "partner_user") === "Partner users can't have Swap Transactions, Audit & Orphan Battery Read.");
 check("partner admin grants vehicle read to a viewer", !checkPermissions(["vehicle_ro"], [], watuAdmin, "partner_user"));
 check("partner admin can't grant pricing write", !!checkPermissions(["pricing_rw"], [], watuAdmin, "partner_user"));
 check("grantable for partner targets is partner-only", [...grantable(sa, "partner_user")].every((p) => ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"].includes(p)));

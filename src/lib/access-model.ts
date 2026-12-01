@@ -114,7 +114,7 @@ export const ROLE_KEY_BY_ID: Record<number, UserRole> = Object.fromEntries(
 export const MODULE_LABELS: Record<AccessModule, string> = {
   vehicle:         "Vehicle & Battery Tracking",
   scanner:         "Vehicle Provisioning",
-  swap_info:       "Swap Transactions & Audit",
+  swap_info:       "Swap Transactions, Audit & Orphan Battery",
   wallet_info:     "Wallet Transactions",
   pricing:         "Swap Station Pricing",
   charging:        "Zeno Charging Network",
@@ -271,6 +271,7 @@ export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
   { prefix: "/battery-tracking",     module: "vehicle" },
   { prefix: "/swap-transactions",    module: "swap_info" },
   { prefix: "/swap-audit",           module: "swap_info" },
+  { prefix: "/orphan-batteries",     module: "swap_info" },
   { prefix: "/wallet-transactions",  module: "wallet_info" },
   { prefix: "/swap-station-pricing", module: "pricing" },
   { prefix: "/zeno-charging",        module: "charging" },
