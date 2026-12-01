@@ -3,7 +3,7 @@
  * fields and the named metrics. Paged, so it behaves the same with thirty
  * record types or three thousand. The real backend answers the same call.
  */
-import type { Measure, Registry } from "./types";
+import type { CardFilter, Measure, Registry } from "./types";
 
 export interface SearchItem {
   kind: "record" | "number" | "metric";
@@ -12,6 +12,8 @@ export interface SearchItem {
   /** What it belongs to or measures, in a few words. */
   sub: string;
   measure: Measure;
+  /** A sub-category that is a group of records ("Completed swaps") keeps only those. */
+  filter?: CardFilter;
 }
 
 export interface SearchPage { items: SearchItem[]; total: number; hasMore: boolean }
@@ -65,4 +67,44 @@ export function searchRegistry(
 export function searchValues(values: string[], query: string, limit = 30): string[] {
   const q = query.trim().toLowerCase();
   return (q ? values.filter((v) => v.toLowerCase().includes(q)) : values).slice(0, limit);
+}
+
+// ── Categories and their sub-categories ──────────────────────────────────────
+
+/** Fields that cut across every kind of data: never a record's own sub-categories. */
+const GENERAL_FIELDS = new Set(["region", "country", "partner", "seller", "tenant"]);
+const MAX_GROUPS = 8;
+
+export interface SubCategories {
+  /** "All swaps": the plain count. */
+  all: SearchItem;
+  /** The record's numbers and named metrics. */
+  measures: SearchItem[];
+  /** The field the groups come from, e.g. Status. */
+  groupField?: { id: string; name: string };
+  /** One count per value of that field, e.g. Completed, Cross-station. */
+  groups: SearchItem[];
+}
+
+/**
+ * What a main category (a record type) breaks into: everything you can
+ * measure on it, and its own groups, the values of its first short category
+ * field (status, state, type…). Derived from the registry, never hand-listed.
+ */
+export function subCategories(reg: Registry, recordId: string): SubCategories | null {
+  const r = reg.records.find((x) => x.id === recordId);
+  if (!r) return null;
+  const count: Measure = { record: r.id, fn: "count" };
+  const over = r.kind === "thing" ? "Count now" : "Count over time";
+  const all: SearchItem = { kind: "record", key: `r:${r.id}`, label: `All ${r.name.toLowerCase()}`, sub: over, measure: count };
+  const measures: SearchItem[] = [
+    ...r.fields.filter((f) => f.type === "number").map((f): SearchItem => ({ kind: "number", key: `n:${r.id}:${f.id}`, label: f.name, sub: "Total", measure: { record: r.id, fn: "sum", field: f.id } })),
+    ...reg.metrics.filter((m) => m.record === r.id).map((m): SearchItem => ({ kind: "metric", key: `m:${m.id}`, label: m.name, sub: "Metric", measure: { record: r.id, fn: "metric", metricId: m.id } })),
+  ];
+  const field = r.fields.find((f) => f.type === "category" && !GENERAL_FIELDS.has(f.id) && (f.values?.length ?? 0) > 1 && (f.values?.length ?? 0) <= MAX_GROUPS);
+  const groups: SearchItem[] = (field?.values ?? []).map((v) => ({
+    kind: "record", key: `g:${r.id}:${field!.id}:${v}`, label: v, sub: over, measure: count,
+    filter: { field: { field: field!.id }, values: [v] },
+  }));
+  return { all, measures, groupField: field && { id: field.id, name: field.name }, groups };
 }

@@ -83,7 +83,11 @@ export function CardEditor({ dashboard, me, ctx, start, onClose }: { dashboard: 
   function pickData(item: SearchItem) {
     const previous = first?.record;
     const fresh = !first;
-    apply({ ...draft, measures: [item.measure, ...draft.measures.slice(1)], overTime: kind === "chart" && fresh ? startsOverTime(registry, item.measure.record) : draft.overTime, time: previous === item.measure.record ? draft.time : { ...draft.time, field: undefined } }, previous);
+    // A group ("Completed swaps") replaces any filter on the same field; other filters stay.
+    const sameRecord = previous === item.measure.record;
+    const kept = sameRecord ? draft.filters : [];
+    const filters = item.filter ? [...kept.filter((f) => refKey(f.field) !== refKey(item.filter!.field)), item.filter] : kept;
+    apply({ ...draft, filters, measures: [item.measure, ...draft.measures.slice(1)], overTime: kind === "chart" && fresh ? startsOverTime(registry, item.measure.record) : draft.overTime, time: previous === item.measure.record ? draft.time : { ...draft.time, field: undefined } }, previous);
   }
 
   function close() { if (dirty) setLeaving(true); else onClose(); }

@@ -6,7 +6,7 @@ import { REGISTRY_SEED as reg } from "../src/lib/dashboards/registry-seed";
 import { DASHBOARD_SEED } from "../src/lib/dashboards/seed";
 import { autoTitle, lower, cardRecords, cardSplitOptions, dashFilterFor, dashFilterOptions, measureError, measureOptions, resolveField, splitOptions } from "../src/lib/dashboards/registry";
 import { addCardError, canEdit, canSee, cardErrors, cardKey, copyName, layoutRank, LIMITS, nameError, tidyCard } from "../src/lib/dashboards/rules";
-import { searchRegistry, searchValues } from "../src/lib/dashboards/search";
+import { searchRegistry, searchValues, subCategories } from "../src/lib/dashboards/search";
 import { effectiveView, maxSplits, shapeOf, viewsFor, VIEW_LABELS } from "../src/lib/dashboards/shape";
 import { allowedGrains, autoGrain, buckets, compareRange, customRangeError, daysIn, effectiveGrain, resolveRange } from "../src/lib/dashboards/time";
 import { isEmpty, runQuery, type Result } from "../src/lib/dashboards/query";
@@ -221,6 +221,17 @@ check("registry is big enough to exercise search", reg.records.length >= 30);
 check("every record has a date field and unique field ids", reg.records.every((r) => r.fields.some((f) => f.id === r.defaultTimeField) && new Set(r.fields.map((f) => f.id)).size === r.fields.length));
 check("every link points at a record", reg.records.every((r) => r.links.every((l) => reg.records.some((x) => x.id === l.to))));
 check("every metric points at a record", reg.metrics.every((m) => reg.records.some((r) => r.id === m.record)));
+
+// ── Sub-categories ──
+const swapSubs = subCategories(reg, "swaps")!;
+check("sub: all swaps is the count", swapSubs.all.label === "All swaps" && swapSubs.all.measure.fn === "count" && !swapSubs.all.filter);
+check("sub: swap numbers and metric", ["kWh billed", "Points charged", "Swap duration", "Swap success rate"].every((l) => swapSubs.measures.some((m) => m.label === l)));
+check("sub: swap groups come from status", swapSubs.groupField?.id === "status" && swapSubs.groups.map((g) => g.label).includes("Completed"));
+check("sub: a group is a filtered count", swapSubs.groups.every((g) => g.measure.fn === "count" && g.filter?.values?.length === 1 && g.filter.field.field === "status"));
+check("sub: stations skip the long name list", subCategories(reg, "stations")?.groupField?.id === "status");
+check("sub: general fields never groups", reg.records.every((r) => !["region", "country", "partner", "seller", "tenant"].includes(subCategories(reg, r.id)?.groupField?.id ?? "")));
+check("sub: group cards are valid", reg.records.every((r) => (subCategories(reg, r.id)?.groups ?? []).every((g) => cardErrors(reg, { id: "", kind: "chart", measures: [g.measure], overTime: false, splits: [], filters: [g.filter!], time: {} }, "2026-12-01").length === 0)));
+check("sub: unknown record", subCategories(reg, "nope") === null);
 
 if (failures.length) {
   console.error(`${failures.length} check(s) failed:\n- ${failures.join("\n- ")}`);

@@ -1,9 +1,13 @@
 "use client";
 
-/** The one search box: records, their number fields and named metrics, paged. */
+/**
+ * The one search box: records, their number fields and named metrics, paged.
+ * On a card, records are the main categories: choosing one opens its
+ * sub-categories (all of them, what to measure, and its own groups).
+ */
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
-import { searchRegistry, type SearchItem } from "@/lib/dashboards/search";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { searchRegistry, subCategories, type SearchItem } from "@/lib/dashboards/search";
 import { cn } from "@/lib/utils";
 import { useRegistry, type Me } from "../api";
 
@@ -20,6 +24,8 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
   const registry = useRegistry();
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState(1);
+  // The main category whose sub-categories are showing (cards only).
+  const [category, setCategory] = useState<string | null>(null);
   const result = useMemo(() => {
     const items: SearchItem[] = [];
     let hasMore = false;
@@ -30,6 +36,38 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
     }
     return { items, hasMore };
   }, [registry, query, pages, me.canViewRecord, only]);
+
+  const subs = category ? subCategories(registry, category) : null;
+  const row = (item: SearchItem, indent = false) => (
+    <button key={item.key} type="button" onClick={() => onPick(item)} className={cn("flex w-full items-baseline justify-between gap-3 py-1.5 pr-3 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none", indent ? "pl-5" : "pl-3")}>
+      <span className="truncate text-sm text-slate-800">{item.label}</span>
+      <span className="shrink-0 text-[11px] text-slate-400">{item.sub}</span>
+    </button>
+  );
+  const heading = (text: string) => <p className="sticky top-0 bg-slate-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{text}</p>;
+
+  if (subs) {
+    const name = registry.records.find((r) => r.id === category)?.name ?? "";
+    return (
+      <div>
+        <div className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-1.5">
+          <button type="button" autoFocus onClick={() => setCategory(null)} aria-label="Back to all categories" className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-xs font-medium text-zeno-teal hover:bg-slate-50">
+            <ChevronLeft className="h-3.5 w-3.5" /> All categories
+          </button>
+          <span className="text-slate-300">/</span>
+          <span className="truncate text-sm font-medium text-slate-800">{name}</span>
+        </div>
+        <div className="mt-2 max-h-[46vh] overflow-auto rounded-lg border border-slate-200">
+          {row(subs.all)}
+          {subs.measures.length > 0 && <>{heading("Measure")}{subs.measures.map((i) => row(i, true))}</>}
+          {subs.groups.length > 0 && <>{heading(`Only some · by ${subs.groupField?.name.toLowerCase()}`)}{subs.groups.map((i) => row(i, true))}</>}
+        </div>
+      </div>
+    );
+  }
+
+  /** On a card, a record opens its sub-categories; elsewhere it's picked straight away. */
+  const choose = (item: SearchItem) => (item.kind === "record" && !only ? setCategory(item.measure.record) : onPick(item));
 
   return (
     <div>
@@ -46,9 +84,14 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
             <div key={kind}>
               {(query.trim() !== "" && !only) && <p className="sticky top-0 bg-slate-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{heading}</p>}
               {items.map((item) => (
-                <button key={item.key} type="button" onClick={() => onPick(item)} className={cn("flex w-full items-baseline justify-between gap-3 px-3 py-1.5 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none")}>
+                <button key={item.key} type="button" onClick={() => choose(item)} className={cn("flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-slate-50 focus:bg-slate-50 focus:outline-none")}>
                   <span className="truncate text-sm text-slate-800">{item.label}</span>
-                  {!only && <span className="shrink-0 text-[11px] text-slate-400">{item.sub}</span>}
+                  {!only && (
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
+                      {item.sub}
+                      {kind === "record" && <ChevronRight className="h-3.5 w-3.5 text-slate-300" />}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
