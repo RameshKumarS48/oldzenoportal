@@ -119,7 +119,9 @@ function BatteryDetail() {
   const listParams = new URLSearchParams(params.toString());
   listParams.delete("tab");
   const query = listParams.toString();
-  const backHref = `/battery-tracking${query ? `?${query}` : ""}`;
+  // Opened from an Orphan Battery alert: Back returns there, not to the Battery Tracking table.
+  const fromOrphan = params.get("from") === "orphan-batteries";
+  const backHref = fromOrphan ? "/orphan-batteries" : `/battery-tracking${query ? `?${query}` : ""}`;
   // The tab starts from the URL (so a reload keeps it); switching writes it back, replacing
   // the entry so Back still leaves the page in one step.
   const [tab, setTabState] = useState<PanelTab>(params.get("tab") === "logs" ? "logs" : "location");
@@ -146,7 +148,7 @@ function BatteryDetail() {
           action={
             <Link href={backHref} className={LINK}>
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Battery Tracking
+              {fromOrphan ? "Back to Orphan Battery" : "Back to Battery Tracking"}
             </Link>
           }
         />

@@ -14,8 +14,15 @@ import { archiveAsset, restoreAsset, useHistory, type AuditEntry, type Me } from
 import { FIELDS, FIELD_BY_KEY, SECTIONS, isPublic, mapsUrl, type ChargingAsset, type FieldKey } from "@/lib/charging/fields";
 import { toast } from "@/store/toast";
 
-export default function ChargingAssetPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ChargingAssetPage({
+  params, searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
+}) {
   const { id } = use(params);
+  // Opened from an Orphan Battery alert: the link back returns there, not to the network list.
+  const fromOrphan = use(searchParams).from === "orphan-batteries";
   return (
     <>
       <Topbar title="Zeno Charging Network" />
@@ -23,7 +30,7 @@ export default function ChargingAssetPage({ params }: { params: Promise<{ id: st
         {({ assets, me }) => {
           const asset = assets.find((a) => a.id === id);
           return asset
-            ? <AssetDetail asset={asset} assets={assets} me={me} />
+            ? <AssetDetail asset={asset} assets={assets} me={me} fromOrphan={fromOrphan} />
             : <main className="flex flex-1 items-center justify-center bg-zeno-bg text-sm text-slate-500">This asset doesn’t exist. <Link href="/zeno-charging" className="ml-1 underline">Back to the list</Link></main>;
         }}
       </ChargingGate>
@@ -33,7 +40,7 @@ export default function ChargingAssetPage({ params }: { params: Promise<{ id: st
 
 const BTN = "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B49]/40";
 
-function AssetDetail({ asset, assets, me }: { asset: ChargingAsset; assets: ChargingAsset[]; me: Me }) {
+function AssetDetail({ asset, assets, me, fromOrphan }: { asset: ChargingAsset; assets: ChargingAsset[]; me: Me; fromOrphan: boolean }) {
   const [archiving, setArchiving] = useState(false);
   const [reason, setReason] = useState("");
   const router = useRouter();
@@ -65,7 +72,7 @@ function AssetDetail({ asset, assets, me }: { asset: ChargingAsset; assets: Char
     <main className="flex flex-1 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3.5 shrink-0">
         <div className="min-w-0">
-          <Link href="/zeno-charging" className="mb-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"><ArrowLeft className="h-3 w-3" /> Zeno Charging Network</Link>
+          <Link href={fromOrphan ? "/orphan-batteries" : "/zeno-charging"} className="mb-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"><ArrowLeft className="h-3 w-3" /> {fromOrphan ? "Orphan Battery" : "Zeno Charging Network"}</Link>
           <h1 className="truncate text-base font-semibold text-slate-800">{asset.assetName}</h1>
           <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-mono">{asset.assetId ?? "No Asset ID"}</span> · {asset.assetType} · <span className="font-mono">{asset.siteId}</span>

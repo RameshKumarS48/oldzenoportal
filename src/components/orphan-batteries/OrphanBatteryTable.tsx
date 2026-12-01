@@ -170,15 +170,18 @@ function NoteDialog({
 // ── History (the expanded row) ───────────────────────────────────────────────
 
 function History({ alert }: { alert: OrphanAlert }) {
+  // The detection itself is the row's own Detected column, so the history lists only what people did.
+  const events = alert.history.filter((ev) => ev.kind !== "detected");
   return (
     <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">History</p>
+      {events.length === 0 && <p className="text-xs text-slate-400">No actions yet.</p>}
       <div className="space-y-3">
-        {alert.history.map((ev, i) => (
+        {events.map((ev, i) => (
           <div key={i} className="flex items-start gap-3">
             <div className="flex flex-col items-center self-stretch">
               <div className={cn("w-2.5 h-2.5 rounded-full shrink-0 mt-0.5", EVENT_DOT[ev.kind])} />
-              {i < alert.history.length - 1 && <div className="w-px flex-1 bg-slate-200 my-1" style={{ minHeight: 12 }} />}
+              {i < events.length - 1 && <div className="w-px flex-1 bg-slate-200 my-1" style={{ minHeight: 12 }} />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -390,7 +393,7 @@ export function OrphanBatteryTable() {
                       <td className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {canOpenBattery ? (
                           <Link
-                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}`}
+                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}?from=orphan-batteries`}
                             aria-label={`Open battery ${alert.batterySerial} in Battery Tracking`}
                             className={LINK}
                           >
@@ -407,7 +410,7 @@ export function OrphanBatteryTable() {
                       <td className="px-2 py-2.5 font-mono whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {stationEntry[alert.stationCode] ? (
                           <Link
-                            href={`/zeno-charging/${stationEntry[alert.stationCode]}`}
+                            href={`/zeno-charging/${stationEntry[alert.stationCode]}?from=orphan-batteries`}
                             aria-label={`Open swap station ${alert.stationCode} in Zeno Charging Network`}
                             className={LINK}
                           >
