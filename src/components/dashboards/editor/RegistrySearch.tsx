@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * The one search box. On a card, nothing typed, it browses the KPI catalogue:
- * Category › Subcategory › KPI, and picking a KPI makes the card. The raw
+ * The one search box. On a card, nothing typed, it browses the KPI catalogue as
+ * a tree that opens in place: Category › Subcategory › KPI. Picking a KPI makes the card. The raw
  * data (records, their numbers and groups) sits under "Browse all data".
  * Typing searches everything at once: KPIs, records, numbers and metrics.
  * Funnel steps, flows and retention pick records only, straight away.
  */
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Database, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Database, Search } from "lucide-react";
 import { kpiCategories, kpiItem, kpisIn, kpiSubcategories, searchRegistry, subCategories, type SearchItem } from "@/lib/dashboards/search";
 import { cn } from "@/lib/utils";
 import { useRegistry, type Me } from "../api";
@@ -17,8 +17,6 @@ const SECTIONS: [SearchItem["kind"], string][] = [["kpi", "KPIs"], ["record", "R
 
 type Level =
   | { at: "top" }
-  | { at: "category"; category: string }
-  | { at: "sub"; category: string; sub: string }
   | { at: "records" }
   | { at: "record"; record: string; from: Level };
 
@@ -40,6 +38,9 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
   // Browsing on a card starts at the KPI categories; records-only pickers start at the records.
   const [level, setLevel] = useState<Level>(only ? { at: "records" } : { at: "top" });
   const browsing = !query.trim();
+  // The KPI tree: one category and one subcategory open at a time.
+  const [openCat, setOpenCat] = useState<string | null>(null);
+  const [openSub, setOpenSub] = useState<string | null>(null);
 
   const result = useMemo(() => {
     const items: SearchItem[] = [];
@@ -82,33 +83,6 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
     </div>
   );
 
-  if (level.at === "category") {
-    const subs = kpiSubcategories(registry, level.category, me.canViewRecord);
-    return (
-      <div>
-        {crumb({ at: "top" }, "All categories", level.category)}
-        <div className={LIST}>{subs.map((s) => open(s.name, s.name, `${s.count} KPI${s.count > 1 ? "s" : ""}`, { at: "sub", category: level.category, sub: s.name }))}</div>
-      </div>
-    );
-  }
-  if (level.at === "sub") {
-    const kpis = kpisIn(registry, level.category, level.sub, me.canViewRecord);
-    return (
-      <div>
-        {crumb({ at: "category", category: level.category }, level.category, level.sub)}
-        <div className={LIST}>
-          {kpis.map((k) => (
-            <button key={k.id} type="button" onClick={() => onPick(kpiItem(k))} title={`Built from: ${k.inputs.join(", ")}`} className={cn(ROW, "pl-3")}>
-              <span className="min-w-0">
-                <span className="block truncate text-sm text-slate-800">{k.name}</span>
-                <span className="block truncate text-[11px] text-slate-400">{k.inputs.join(" · ")}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
   if (level.at === "record") {
     const subs = subCategories(registry, level.record);
     const name = registry.records.find((r) => r.id === level.record)?.name ?? "";
@@ -133,15 +107,44 @@ export function RegistrySearch({ me, only, placeholder, onPick, autoFocus = true
   );
   const more = result.hasMore && <button type="button" onClick={() => setPages((n) => n + 1)} className="w-full border-t border-slate-100 px-3 py-2 text-left text-xs font-medium text-zeno-teal hover:bg-slate-50">Show more</button>;
 
-  // ── Nothing typed: the KPI categories, then a way into all the data ────────
+  // ── Nothing typed: the KPI categories, opening in place, then all the data ─
   if (browsing && level.at === "top") {
     const cats = kpiCategories(registry, me.canViewRecord);
+    const toggle = (open: boolean, depth: number, label: string, onClick: () => void) => (
+      <button type="button" aria-expanded={open} onClick={onClick} className={cn(ROW, depth ? "pl-6" : "pl-3", open && !depth && "bg-slate-50")}>
+        <span className={cn("truncate text-sm", depth ? "text-slate-700" : "font-medium text-slate-800")}>{label}</span>
+        <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-slate-300 transition-transform", !open && "-rotate-90")} />
+      </button>
+    );
     return (
       <div>
         {searchBox}
         <div className={LIST}>
-          {cats.map((c) => open(c.name, c.name, `${c.count} KPI${c.count > 1 ? "s" : ""}`, { at: "category", category: c.name }))}
-          <div className="border-t border-slate-100">{open("all-data", "Browse all data", "Records", { at: "records" }, <Database className="h-3.5 w-3.5 text-slate-400" />)}</div>
+          {cats.map((c) => {
+            const catOpen = openCat === c.name;
+            return (
+              <div key={c.name}>
+                {toggle(catOpen, 0, c.name, () => { setOpenCat(catOpen ? null : c.name); setOpenSub(null); })}
+                {catOpen && kpiSubcategories(registry, c.name, me.canViewRecord).map((sc) => {
+                  const subOpen = openSub === sc.name;
+                  return (
+                    <div key={sc.name}>
+                      {toggle(subOpen, 1, sc.name, () => setOpenSub(subOpen ? null : sc.name))}
+                      {subOpen && kpisIn(registry, c.name, sc.name, me.canViewRecord).map((k) => (
+                        <button key={k.id} type="button" onClick={() => onPick(kpiItem(k))} title={`Built from: ${k.inputs.join(", ")}`} className={cn(ROW, "pl-10")}>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm text-slate-800">{k.name}</span>
+                            <span className="block truncate text-[11px] text-slate-400">{k.inputs.join(" · ")}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <div className="border-t border-slate-100">{open("all-data", "Browse all data", "", { at: "records" }, <Database className="h-3.5 w-3.5 text-slate-400" />)}</div>
         </div>
       </div>
     );
