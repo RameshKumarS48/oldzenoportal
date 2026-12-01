@@ -643,9 +643,6 @@ export function TamperingAlertsView() {
                           {rfidActive && <Ban className="w-3 h-3 text-red-500 inline mr-1.5" aria-label="RFID disabled" />}
                           <CopyButton value={alert.customerName} label="Customer name" />
                         </p>
-                        <p className="text-slate-400 text-[11px] whitespace-nowrap">
-                          <CopyButton value={alert.customerId} label="Customer ID" />
-                        </p>
                       </td>
                       {/* The vehicle shows its last 8 characters but copies in full. */}
                       <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
