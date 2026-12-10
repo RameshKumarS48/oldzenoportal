@@ -1,14 +1,16 @@
 name = "dome"
 compatibility_date = "2024-09-23"
-compatibility_flags = ["nodejs_compat"]
-main = ".open-next/worker.js"
+# The Portal is static files in out/ (`next build`), served free by Cloudflare
+# static assets. worker/index.ts only runs when no file matches: /api/sheets and
+# record pages like /vehicle-tracking/<vin>. Fits the free Workers plan.
+main = "worker/index.ts"
 
 routes = [
   { pattern = "dome.rameshkumar.space", custom_domain = true }
 ]
 
 [assets]
-directory = ".open-next/assets"
+directory = "out"
 binding = "ASSETS"
 
 # Staging: a separate worker on workers.dev, never the custom domain.
@@ -19,5 +21,5 @@ routes = []
 workers_dev = true
 
 [env.staging.assets]
-directory = ".open-next/assets"
+directory = "out"
 binding = "ASSETS"

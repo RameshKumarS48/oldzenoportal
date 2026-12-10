@@ -1,4 +1,8 @@
-import { NextResponse } from "next/server";
+/**
+ * Weekly bikes-sold actuals from the Reports tab of the sales sheet.
+ * Shared by the Cloudflare Worker (worker/index.ts, live site) and the
+ * dev-only Next route (src/app/api/sheets/route.dev.ts).
+ */
 
 const SHEET_ID = "1xvif5q5zqBKRvAC395rh-J4rTf35v8IG";
 const REPORTS_GID = "458264863";
@@ -108,16 +112,17 @@ function parsePivotSection(
   return { weekNums, weekCols, dataRows };
 }
 
-export async function GET() {
+/** Fetches and parses the sheet. Returns the HTTP status and JSON body to send. */
+export async function buildSheetActuals(): Promise<{ status: number; body: unknown }> {
   let text: string;
   try {
-    const res = await fetch(CSV_URL, { next: { revalidate: 300 } });
+    const res = await fetch(CSV_URL);
     if (!res.ok) {
-      return NextResponse.json({ error: `Export failed: HTTP ${res.status}` }, { status: 502 });
+      return { status: 502, body: { error: `Export failed: HTTP ${res.status}` } };
     }
     text = await res.text();
   } catch (err) {
-    return NextResponse.json({ error: "Failed to fetch sheet", detail: String(err) }, { status: 502 });
+    return { status: 502, body: { error: "Failed to fetch sheet", detail: String(err) } };
   }
 
   const rows = parseCSV(text);
@@ -125,7 +130,7 @@ export async function GET() {
   // --- Partner section (header label: "Financier") ---
   const partnerSection = parsePivotSection(rows, "Financier");
   if (!partnerSection) {
-    return NextResponse.json({ error: "Financier pivot not found in Reports tab" }, { status: 422 });
+    return { status: 422, body: { error: "Financier pivot not found in Reports tab" } };
   }
 
   const { weekNums, weekCols } = partnerSection;
@@ -200,8 +205,9 @@ export async function GET() {
 
   const weeks = Array.from(buckets.values()).sort((a, b) => a.isoWeek - b.isoWeek);
 
-  return NextResponse.json(
-    {
+  return {
+    status: 200,
+    body: {
       weeks,
       meta: {
         weekNums,
@@ -209,6 +215,5 @@ export async function GET() {
         cityRows: citySection?.dataRows.length ?? 0,
       },
     },
-    { headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=60" } }
-  );
+  };
 }

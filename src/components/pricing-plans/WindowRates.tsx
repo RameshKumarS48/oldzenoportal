@@ -21,8 +21,7 @@ export function WindowRates({
       <thead>
         <tr className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">
           <th className="py-1.5 pl-2 font-bold">Time (EAT)</th>
-          <th className="py-1.5 text-right font-bold">Slab 1</th>
-          <th className="py-1.5 pr-2 text-right font-bold">Slab 2</th>
+          <th className="py-1.5 pr-2 text-right font-bold">Rate</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
@@ -39,8 +38,7 @@ export function WindowRates({
                 <span className="tabular-nums whitespace-nowrap">{fmtRateWindow(w)}</span>
               </div>
             </td>
-            <td className="py-2 text-right tabular-nums font-semibold text-slate-800 align-top">{w.slab1}</td>
-            <td className="py-2 pr-2 text-right tabular-nums text-slate-700 align-top">{w.slab2}</td>
+            <td className="py-2 pr-2 text-right tabular-nums font-semibold text-slate-800 align-top">{w.rate}</td>
           </tr>
         ))}
       </tbody>

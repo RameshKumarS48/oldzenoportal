@@ -6,26 +6,30 @@
  * Permissions are per feature (module) and split into read (`_ro`) and write
  * (`_rw`). Each ROLE carries DEFAULT permissions; each user can then be given
  * their own list (AppUser.permissions) without changing their role, so two
- * people can get Swap Station Pricing without becoming Super Admins.
+ * people can get Network Pricing without becoming Super Admins.
  * Super Admin always has everything. Partner users can only ever hold
  * PARTNER_FEATURES. Nobody can grant a permission they don't hold themselves.
  *
- * A module may gate more than one tab: Swap Audit and Swap Transactions share
- * `swap_info`; `vehicle` covers Vehicle and Battery Tracking; `scanner` and
- * `batteries` are the Provision vehicle / Provision battery CTAs.
+ * One permission per page, so each can be set on its own: Battery Tracking is
+ * separate from Vehicle Tracking, and Swap Audit and Orphan Battery from Swap
+ * Transactions. `scanner` and `batteries` are the Provision vehicle / Provision
+ * battery buttons, which only show with write.
  */
 
 import type { UserRole } from "@/lib/mock/users";
 
 export const ACCESS_MODULES = [
-  "vehicle",
-  "scanner",
-  "swap_info",
-  "wallet_info",
-  "pricing",
-  "charging",
   "dashboards",
+  "vehicle",
+  "battery_tracking",
+  "scanner",
   "batteries",
+  "swap_info",
+  "swap_audit",
+  "orphan_battery",
+  "wallet_info",
+  "charging",
+  "pricing",
   "partners",
   "user_management",
 ] as const;
@@ -49,50 +53,47 @@ export interface RoleDefinition {
  */
 export const ROLES: RoleDefinition[] = [
   {
+    // Read and write on everything, always (see roleDefaults / effectivePermissions).
     id: 1,
     name: "Super Admin",
+    permissions: ACCESS_MODULES.flatMap((m) => [`${m}_ro`, `${m}_rw`] as Permission[]),
+  },
+  {
+    // Sees every page. Writes Vehicle Tracking, Battery Tracking, Swap Audit and
+    // (limited by src/lib/users/rules.ts) User Management; the rest is read only.
+    // No Provision buttons. Pricing write is given per person.
+    id: 2,
+    name: "Internal User",
     permissions: [
+      "dashboards_ro",
       "vehicle_ro", "vehicle_rw",
-      "scanner_ro", "scanner_rw",
-      "swap_info_ro", "swap_info_rw",
-      "wallet_info_ro", "wallet_info_rw",
-      "pricing_ro", "pricing_rw",
-      "charging_ro", "charging_rw",
-      "dashboards_ro", "dashboards_rw",
-      "batteries_ro", "batteries_rw",
-      "partners_ro", "partners_rw",
+      "battery_tracking_ro", "battery_tracking_rw",
+      "swap_info_ro",
+      "swap_audit_ro", "swap_audit_rw",
+      "orphan_battery_ro",
+      "wallet_info_ro",
+      "charging_ro",
+      "pricing_ro",
+      "partners_ro",
       "user_management_ro", "user_management_rw",
     ],
   },
   {
-    id: 2,
-    name: "Internal User",
-    permissions: [
-      "vehicle_ro", "vehicle_rw",
-      "scanner_ro", "scanner_rw",
-      "swap_info_ro", "swap_info_rw",
-      "wallet_info_ro", "wallet_info_rw",
-      "pricing_ro", "pricing_rw",
-      "charging_ro", "charging_rw",
-      "dashboards_ro", "dashboards_rw",
-      "batteries_ro", "batteries_rw",
-      "partners_ro", "partners_rw",
-    ],
-  },
-  {
+    // View only, and not every page: no Swap Audit, Orphan Battery, Network Pricing or User Management.
     id: 3,
     name: "Internal Viewer",
-    permissions: ["vehicle_ro", "swap_info_ro", "wallet_info_ro", "pricing_ro", "charging_ro", "dashboards_ro", "batteries_ro", "partners_ro"],
+    permissions: ["dashboards_ro", "vehicle_ro", "battery_tracking_ro", "swap_info_ro", "wallet_info_ro", "charging_ro", "partners_ro"],
   },
   {
+    // Their own partner's bikes and their own team.
     id: 4,
     name: "Partner Admin",
-    permissions: ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"],
+    permissions: ["vehicle_ro", "vehicle_rw", "user_management_ro", "user_management_rw"],
   },
   {
     id: 5,
     name: "Partner Viewer",
-    permissions: ["vehicle_ro", "pricing_ro"],
+    permissions: ["vehicle_ro"],
   },
 ];
 
@@ -112,16 +113,19 @@ export const ROLE_KEY_BY_ID: Record<number, UserRole> = Object.fromEntries(
 
 /** Feature names as people know them (User Management's permission matrix). */
 export const MODULE_LABELS: Record<AccessModule, string> = {
-  vehicle:         "Vehicle & Battery Tracking",
-  scanner:         "Vehicle Provisioning",
-  swap_info:       "Swap Transactions, Audit & Orphan Battery",
-  wallet_info:     "Wallet Transactions",
-  pricing:         "Swap Station Pricing",
-  charging:        "Zeno Charging Network",
-  dashboards:      "Dashboards",
-  batteries:       "Battery Provisioning",
-  partners:        "Partners",
-  user_management: "User Management",
+  dashboards:       "Dashboards",
+  vehicle:          "Vehicle Tracking",
+  battery_tracking: "Battery Tracking",
+  scanner:          "Provision Vehicle",
+  batteries:        "Provision Battery",
+  swap_info:        "Swap Transactions",
+  swap_audit:       "Swap Audit",
+  orphan_battery:   "Orphan Battery",
+  wallet_info:      "Wallet Transactions",
+  charging:         "Zeno Charging Network",
+  pricing:          "Network Pricing",
+  partners:         "Partners",
+  user_management:  "User Management",
 };
 
 export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = {
@@ -186,8 +190,8 @@ export interface Holder {
 
 export const ALL_PERMISSIONS: Permission[] = ACCESS_MODULES.flatMap((m) => [`${m}_ro`, `${m}_rw`] as Permission[]);
 
-/** The features a partner user can ever have (partners see their own bikes, pricing, and their own team). */
-export const PARTNER_FEATURES: Permission[] = ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"];
+/** The features a partner user can ever have (partners see their own bikes and their own team). */
+export const PARTNER_FEATURES: Permission[] = ["vehicle_ro", "vehicle_rw", "user_management_ro", "user_management_rw"];
 
 export const isPartnerRoleKey = (role: UserRole | string | undefined) => role === "partner_super_admin" || role === "partner_user";
 /** Viewers (Internal Viewer, Partner Viewer) can only ever read. */
@@ -262,18 +266,16 @@ export function checkPermissions(next: readonly Permission[], prev: readonly Per
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 /**
- * Dome's tabs, in sidebar order, each tied to the module that gates it. More
- * routes than modules: Swap Audit is a second view of swap data and rides on
- * `swap_info` rather than getting a module of its own.
+ * The Portal's pages, each tied to the permission that gates it.
  */
 export const ROUTE_MODULES: { prefix: string; module: AccessModule }[] = [
   { prefix: "/vehicle-tracking",       module: "vehicle" },
-  { prefix: "/battery-tracking",     module: "vehicle" },
+  { prefix: "/battery-tracking",     module: "battery_tracking" },
   { prefix: "/swap-transactions",    module: "swap_info" },
-  { prefix: "/swap-audit",           module: "swap_info" },
-  { prefix: "/orphan-batteries",     module: "swap_info" },
+  { prefix: "/swap-audit",           module: "swap_audit" },
+  { prefix: "/orphan-batteries",     module: "orphan_battery" },
   { prefix: "/wallet-transactions",  module: "wallet_info" },
-  { prefix: "/swap-station-pricing", module: "pricing" },
+  { prefix: "/network-pricing", module: "pricing" },
   { prefix: "/zeno-charging",        module: "charging" },
   { prefix: "/dashboards",           module: "dashboards" },
   { prefix: "/partners",             module: "partners" },
@@ -292,10 +294,13 @@ export function moduleForPath(pathname: string): AccessModule | null {
 const LANDING_ORDER: { path: string; module: AccessModule; label: string }[] = [
   { path: "/dashboards", module: "dashboards", label: "Dashboards" },
   { path: "/vehicle-tracking", module: "vehicle", label: "Vehicle Tracking" },
+  { path: "/battery-tracking", module: "battery_tracking", label: "Battery Tracking" },
   { path: "/swap-transactions", module: "swap_info", label: "Swap Transactions" },
+  { path: "/swap-audit", module: "swap_audit", label: "Swap Audit" },
+  { path: "/orphan-batteries", module: "orphan_battery", label: "Orphan Battery" },
   { path: "/wallet-transactions", module: "wallet_info", label: "Wallet Transactions" },
   { path: "/zeno-charging", module: "charging", label: "Zeno Charging Network" },
-  { path: "/swap-station-pricing", module: "pricing", label: "Swap Station Pricing" },
+  { path: "/network-pricing", module: "pricing", label: "Network Pricing" },
   { path: "/partners", module: "partners", label: "Partners" },
   { path: "/users", module: "user_management", label: "User Management" },
 ];

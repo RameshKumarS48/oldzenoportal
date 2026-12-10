@@ -1,5 +1,5 @@
 /**
- * Time windows: how every swap-station-pricing screen reads a plan's rates.
+ * Time windows: how every Network Pricing screen reads a plan's rates.
  *
  * A version's windows cover the whole day exactly once. Times are stored as
  * "HH:mm:ss" EAT with both ends inclusive, so one window ends the second
@@ -16,8 +16,7 @@
  * Screens show the same "HH:mm:ss" times, inclusive ends and all:
  * "06:00:00–16:59:59", "22:00:00–05:59:59", "00:00:00–23:59:59".
  *
- * Each window has two rates in KES per kWh: slab 1 for a rider's first
- * 3 kWh each day, slab 2 for everything after.
+ * Each window has one rate per kWh, in the plan's currency.
  */
 
 import type { PlanVersion, RateWindow } from "./types";
@@ -127,7 +126,7 @@ export interface RateCompareRow {
 export function compareWindows(before: RateWindow[], after: RateWindow[]): RateCompareRow[] {
   const at = (ws: RateWindow[], second: number): BaseRates | null => {
     const w = ws.find((x) => inRateWindow(second, x));
-    return w ? { slab1: w.slab1, slab2: w.slab2 } : null;
+    return w ? { rate: w.rate } : null;
   };
   const cuts = [...new Set([...before, ...after].map((w) => parseHHmmss(w.start)))].sort((a, b) => a - b);
   if (cuts.length === 0) return [];
@@ -148,13 +147,11 @@ export function fmtRateWindow(w: Pick<RateWindow, "start" | "end">): string {
   return `${w.start}–${w.end}`;
 }
 
-/** "100 / 80": slab 1 / slab 2. */
-export function fmtSlabs(w: Pick<RateWindow, "slab1" | "slab2">): string {
-  return `${w.slab1} / ${w.slab2}`;
+/** "100": a window's rate, as the tables and the change log write it. */
+export function rateText(w: Pick<RateWindow, "rate">): string {
+  return String(w.rate);
 }
 
-/** "100/80", for the change log. */
-const slabsShort = (r: BaseRates) => `${r.slab1}/${r.slab2}`;
 
 /** "2 slots + Default Rate", or "Default Rate only". */
 export function fmtCustomCount(n: number): string {
@@ -164,11 +161,10 @@ export function fmtCustomCount(n: number): string {
 // ── Rest of the day and custom windows ───────────────────────────────────────
 
 export interface BaseRates {
-  slab1: number;
-  slab2: number;
+  rate: number;
 }
 
-const sameRates = (a?: BaseRates, b?: BaseRates) => a?.slab1 === b?.slab1 && a?.slab2 === b?.slab2;
+const sameRates = (a?: BaseRates, b?: BaseRates) => a?.rate === b?.rate;
 
 export interface SplitVersion {
   /**
@@ -188,25 +184,25 @@ export interface SplitVersion {
  * none marked: the rates covering the most hours become the base (the
  * earliest on a tie), and every other window is custom.
  */
-export function splitVersion(v: Pick<PlanVersion, "windows" | "baseSlab1" | "baseSlab2">): SplitVersion {
+export function splitVersion(v: Pick<PlanVersion, "windows" | "baseRate">): SplitVersion {
   const sorted = sortWindows(v.windows);
   const marked = sorted.some((w) => w.isBase !== undefined);
   let isBase = (w: RateWindow) => !!w.isBase;
   if (!marked) {
     const hours = new Map<string, number>();
-    for (const w of sorted) hours.set(slabsShort(w), (hours.get(slabsShort(w)) ?? 0) + windowSeconds(w));
+    for (const w of sorted) hours.set(rateText(w), (hours.get(rateText(w)) ?? 0) + windowSeconds(w));
     let top: string | null = null;
-    for (const w of sorted) if (top === null || hours.get(slabsShort(w))! > hours.get(top)!) top = slabsShort(w);
-    isBase = (w) => slabsShort(w) === top;
+    for (const w of sorted) if (top === null || hours.get(rateText(w))! > hours.get(top)!) top = rateText(w);
+    isBase = (w) => rateText(w) === top;
   }
   const baseWindows = sorted.filter(isBase);
   const custom = sorted.filter((w) => !isBase(w));
   const first = baseWindows[0];
   const shared = first && baseWindows.every((w) => sameRates(w, first));
   const base = shared
-    ? { slab1: first.slab1, slab2: first.slab2 }
-    : !first && v.baseSlab1 !== undefined && v.baseSlab2 !== undefined
-      ? { slab1: v.baseSlab1, slab2: v.baseSlab2 }
+    ? { rate: first.rate }
+    : !first && v.baseRate !== undefined
+      ? { rate: v.baseRate }
       : null;
   return { base, baseWindows, custom };
 }
@@ -258,7 +254,7 @@ export function fillBase(custom: RateWindow[], base: BaseRates): RateWindow[] {
 
 // ── Comparing and describing versions ────────────────────────────────────────
 
-type VersionRates = Pick<PlanVersion, "windows" | "baseSlab1" | "baseSlab2">;
+type VersionRates = Pick<PlanVersion, "windows" | "baseRate">;
 
 /** One line of a before → after comparison. A row only on one side was added or removed. */
 export interface RateRow {
@@ -281,7 +277,7 @@ export const rowName = (r: RateRow) => r.label;
 export function rateRows(before: VersionRates | undefined, after: VersionRates): RateRow[] {
   const was = before ? splitVersion(before) : null;
   const now = splitVersion(after);
-  const rates = (w: RateWindow): BaseRates => ({ slab1: w.slab1, slab2: w.slab2 });
+  const rates = (w: RateWindow): BaseRates => ({ rate: w.rate });
   const tag = (ws: RateWindow[], base: boolean) => ws.map((w) => ({ w, base }));
   const prev = was ? [...tag(was.baseWindows, true), ...tag(was.custom, false)] : [];
   const next = [...tag(now.baseWindows, true), ...tag(now.custom, false)];
@@ -300,24 +296,24 @@ export function rateRows(before: VersionRates | undefined, after: VersionRates):
 
 export const rowChanged = (r: RateRow) => !sameRates(r.before, r.after);
 
-/** "06:00:00–09:59:59 110/90 · 10:00:00–16:59:59 90/70", for the change log. */
+/** "06:00:00–09:59:59 110 · 10:00:00–16:59:59 90", for the change log. */
 export function versionSummary(v: VersionRates): string {
   return sortWindows(v.windows)
-    .map((w) => `${fmtRateWindow(w)} ${slabsShort(w)}`)
+    .map((w) => `${fmtRateWindow(w)} ${rateText(w)}`)
     .join(" · ");
 }
 
 /**
- * What changed, for the change log: "Rest of the day 90/70 → 95/75",
- * "Added 17:00:00–19:59:59 at 110/90", "Removed 22:00:00–05:59:59". Empty when nothing did.
+ * What changed, for the change log: "06:00:00–16:59:59 90 → 95",
+ * "Added 17:00:00–19:59:59 at 110", "Removed 22:00:00–05:59:59". Empty when nothing did.
  */
 export function changeParts(before: VersionRates, after: VersionRates): string[] {
   return rateRows(before, after)
     .filter(rowChanged)
     .map((r) =>
-      !r.before ? `Added ${rowName(r)} at ${slabsShort(r.after!)}`
+      !r.before ? `Added ${rowName(r)} at ${rateText(r.after!)}`
       : !r.after ? `Removed ${rowName(r)}`
-      : `${rowName(r)} ${slabsShort(r.before)} → ${slabsShort(r.after)}`
+      : `${rowName(r)} ${rateText(r.before)} → ${rateText(r.after)}`
     );
 }
 
@@ -328,7 +324,7 @@ export function sameWindows(a: RateWindow[], b: RateWindow[]): boolean {
     x.length === y.length &&
     x.every(
       (w, i) =>
-        w.start === y[i].start && w.end === y[i].end && w.slab1 === y[i].slab1 && w.slab2 === y[i].slab2 &&
+        w.start === y[i].start && w.end === y[i].end && w.rate === y[i].rate &&
         !!w.isBase === !!y[i].isBase && !!w.linkedToDefault === !!y[i].linkedToDefault
     )
   );
@@ -347,8 +343,8 @@ export function validateWindows(windows: RateWindow[], maxRate = MAX_RATE): stri
     if (!w.start.endsWith(":00:00") || !w.end.endsWith(":59:59")) {
       return `Windows run in whole hours: ${w.start}–${w.end} doesn't.`;
     }
-    if (!isValidRate(w.slab1, maxRate) || !isValidRate(w.slab2, maxRate)) {
-      return `Slab 1 and slab 2 for ${fmtRateWindow(w)} must be whole numbers from ${MIN_RATE} to ${maxRate.toLocaleString()}.`;
+    if (!isValidRate(w.rate, maxRate)) {
+      return `The rate for ${fmtRateWindow(w)} must be a whole number from ${MIN_RATE} to ${maxRate.toLocaleString()}.`;
     }
   }
 
@@ -379,7 +375,7 @@ export type LegacyRates = Pick<PlanVersion, "standardRate" | "customWindowStart"
 
 /**
  * Legacy single-rate fields from valid windows, kept filled in so the stored
- * shape stays complete. Lossy: Standard is slab 1 of the longest window and the
+ * shape stays complete. Lossy: Standard is the rate of the longest window and the
  * custom window is the cheapest other one, so nothing should price from these
  * when `windows` exist (engine.ts `rateWindowAt` doesn't).
  * An end that isn't a whole minute is rounded down to one.
@@ -390,14 +386,14 @@ export function legacyFromWindows(windows: RateWindow[]): LegacyRates {
   const others = sorted.filter((w) => w !== longest);
   if (others.length === 0) {
     // engine.ts treats a window that starts and ends together as empty.
-    return { standardRate: longest.slab1, customWindowStart: "00:00", customWindowEnd: "00:00", customRate: longest.slab1 };
+    return { standardRate: longest.rate, customWindowStart: "00:00", customWindowEnd: "00:00", customRate: longest.rate };
   }
-  const cheapest = others.reduce((a, b) => (b.slab1 < a.slab1 ? b : a));
+  const cheapest = others.reduce((a, b) => (b.rate < a.rate ? b : a));
   return {
-    standardRate: longest.slab1,
+    standardRate: longest.rate,
     customWindowStart: cheapest.start.slice(0, 5),
     customWindowEnd: fmtHHmmss(parseHHmmss(cheapest.end) + 1).slice(0, 5),
-    customRate: cheapest.slab1,
+    customRate: cheapest.rate,
   };
 }
 
@@ -406,7 +402,7 @@ export function legacyFromWindows(windows: RateWindow[]): LegacyRates {
 export interface RateWarning {
   /** The window's times, "17:00:00–19:59:59". */
   time: string;
-  kind: "slab_order" | "far_from_default";
+  kind: "far_from_default";
   /** What's off, short enough to sit on the window's row. */
   title: string;
 }
@@ -419,9 +415,8 @@ export interface RateWarnings {
 }
 
 /**
- * Rates that are allowed but look like a typo: slab 2 above slab 1 (slab 2 is
- * usually the cheaper bulk rate), or a rate more than double or under half of
- * what Default charges in those hours. `defaultWindows` is null when the plan
+ * Rates that are allowed but look like a typo: a rate more than double or
+ * under half of what Default charges in those hours. `defaultWindows` is null when the plan
  * being edited is Default itself.
  */
 export function rateWarnings(windows: RateWindow[], defaultWindows: RateWindow[] | null): RateWarnings {
@@ -430,16 +425,13 @@ export function rateWarnings(windows: RateWindow[], defaultWindows: RateWindow[]
   let matches = !!defaultWindows;
   for (const w of sortWindows(windows)) {
     const time = fmtRateWindow(w);
-    if (w.slab2 > w.slab1) {
-      items.push({ time, kind: "slab_order", title: "Slab 2 is higher than slab 1. Swapped?" });
-    }
     if (!defaultWindows) continue;
     const refs = hoursIn(w).map(at).filter((d): d is RateWindow => !!d);
-    if (refs.some((d) => d.slab1 !== w.slab1 || d.slab2 !== w.slab2)) matches = false;
+    if (refs.some((d) => d.rate !== w.rate)) matches = false;
     const far = (mine: number, theirs: number) => mine > theirs * 2 || mine < theirs / 2;
-    const off = refs.find((d) => far(w.slab1, d.slab1) || far(w.slab2, d.slab2));
+    const off = refs.find((d) => far(w.rate, d.rate));
     if (off) {
-      items.push({ time, kind: "far_from_default", title: `Far from Default's ${fmtSlabs(off)}. Typo?` });
+      items.push({ time, kind: "far_from_default", title: `Far from Default's ${rateText(off)}. Typo?` });
     }
   }
   return { items, matchesDefault: matches };

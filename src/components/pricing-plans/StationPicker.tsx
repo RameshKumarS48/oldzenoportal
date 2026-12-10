@@ -4,13 +4,13 @@ import { useMemo, useState } from "react";
 import { SearchInput } from "@/components/ui/FilterControls";
 import { Pagination } from "@/components/ui/Pagination";
 import { cn } from "@/lib/utils";
-import { PRICING_STATIONS } from "@/lib/mock/pricing-plans";
+import { usePricingNetwork } from "@/lib/pricing/network";
 import { COUNTRIES, type CountryCode } from "@/lib/pricing/country";
 import { resolvePlan } from "@/lib/pricing/engine";
 import { usePricingBook } from "./shared";
 
 /**
- * Pick stations to move onto a plan: search by code, short or long address
+ * Pick stations (or chargers, on the fast-charging network) to move onto a plan: search by code, short or long address
  * or region, tick them one by one or a page at a time, and see which
  * plan each is on now ("moves off" marks a station leaving another plan).
  * Stations already on the target can't be picked; with `hideAlreadyOnTarget`
@@ -35,6 +35,7 @@ export function StationPicker({
   country?: CountryCode;
 }) {
   const book = usePricingBook();
+  const net = usePricingNetwork();
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
@@ -42,12 +43,12 @@ export function StationPicker({
   // Each station's plan now, before any move.
   const rows = useMemo(
     () =>
-      PRICING_STATIONS.map((s) => {
+      net.assets.map((s) => {
         const current = resolvePlan(book, s.id, now).plan;
         const already = targetPlanId === null ? current.isDefault : current.id === targetPlanId;
         return { ...s, current, already };
       }).filter((s) => s.country === country && !(hideAlreadyOnTarget && s.already)),
-    [book, now, targetPlanId, hideAlreadyOnTarget, country]
+    [book, net, now, targetPlanId, hideAlreadyOnTarget, country]
   );
 
   const visible = useMemo(() => {
@@ -92,9 +93,9 @@ export function StationPicker({
   );
 
   if (rows.length === 0) {
-    const none = PRICING_STATIONS.every((s) => s.country !== country)
-      ? `No stations in ${COUNTRIES[country].name} yet. You can create the plan now and assign stations once there are some.`
-      : "Every station is already on this plan.";
+    const none = net.assets.every((s) => s.country !== country)
+      ? `No ${net.units} in ${COUNTRIES[country].name} yet. You can create the plan now and assign ${net.units} once there are some.`
+      : `Every ${net.unit} is already on this plan.`;
     return <p className="rounded-xl border border-slate-200 px-6 py-10 text-center text-sm text-slate-400">{none}</p>;
   }
 
@@ -136,7 +137,7 @@ export function StationPicker({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visible.length === 0 && (
-                <tr><td colSpan={5} className="px-3 py-10 text-center text-slate-400">No station matches “{query.trim()}”.</td></tr>
+                <tr><td colSpan={5} className="px-3 py-10 text-center text-slate-400">No {net.unit} matches “{query.trim()}”.</td></tr>
               )}
               {shown.map((s) => {
                 const on = selected.has(s.id);

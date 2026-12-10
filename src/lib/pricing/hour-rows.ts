@@ -3,7 +3,7 @@
  * can be checked without React (see scripts/check-pricing.mjs).
  *
  * There are two kinds of row:
- *   - a **slot** the user sets: From, Until and both rates, up to MAX_WINDOWS;
+ *   - a **slot** the user sets: From, Until and its rate, up to MAX_WINDOWS;
  *   - a **Default Rate** row ("default"), added by Fill with Default Rate:
  *     one per gap, split only at midnight, at the Default plan's Default Rate.
  *     Its hours and rates can be edited and it can be removed.
@@ -33,8 +33,8 @@ export interface HourRow {
   origin: RowOrigin;
   from: number;
   until: number;
-  slab1: string;
-  slab2: string;
+  /** The rate as typed. */
+  rate: string;
 }
 
 export interface HourChoice {
@@ -213,7 +213,7 @@ export function addRow(rows: HourRow[], newKey: string, key: () => string): Hour
   const taken = new Set(rows.flatMap(rowHours));
   let until = h + 1;
   while (until < Math.min(h + NEW_SLOT_HOURS, 24) && !taken.has(until)) until++;
-  const slot: HourRow = { key: newKey, origin: "slot", from: h, until, slab1: "", slab2: "" };
+  const slot: HourRow = { key: newKey, origin: "slot", from: h, until, rate: "" };
   return settle([...rows, slot], key);
 }
 
@@ -232,7 +232,7 @@ export function defaultFillRate(defaultWindows: RateWindow[], from: number): Bas
   const base = splitVersion({ windows: defaultWindows }).base;
   if (base) return base;
   const w = defaultWindows.find((d) => inRateWindow(from * 3600, d));
-  return w ? { slab1: w.slab1, slab2: w.slab2 } : null;
+  return w ? { rate: w.rate } : null;
 }
 
 /**
@@ -249,7 +249,7 @@ export function fillFromDefault(rows: HourRow[], defaultWindows: RateWindow[] | 
     if (defaultWindows && !rate) continue;
     added.push({
       key: key(), origin: "default", ...gap,
-      slab1: rate ? String(rate.slab1) : "", slab2: rate ? String(rate.slab2) : "",
+      rate: rate ? String(rate.rate) : "",
     });
   }
   return sortRows([...rows, ...added]);
@@ -270,8 +270,7 @@ export function linkedWindows(rows: HourRow[], rate: BaseRates): RateWindow[] {
   return linkedStretches(rows).map((r) => ({
     start: hourStart(r.from),
     end: hourEnd(r.until),
-    slab1: rate.slab1,
-    slab2: rate.slab2,
+    rate: rate.rate,
     isBase: true,
     linkedToDefault: true,
   }));
@@ -289,7 +288,7 @@ export function ownRateRows(rows: HourRow[], rate: BaseRates, key: () => string)
   const stretches = linkedStretches(rows);
   if (rows.filter(isSlot).length + stretches.length > MAX_WINDOWS) return { error: SLOT_LIMIT };
   const slots: HourRow[] = stretches.map((r) => ({
-    key: key(), origin: "slot", ...r, slab1: String(rate.slab1), slab2: String(rate.slab2),
+    key: key(), origin: "slot", ...r, rate: String(rate.rate),
   }));
   return { rows: sortRows([...rows, ...slots]) };
 }
@@ -319,8 +318,7 @@ export function rowsToWindows(rows: HourRow[]): RateWindow[] {
   return sortRows(rows).map((r) => ({
     start: hourStart(r.from),
     end: hourEnd(r.until),
-    slab1: typedRate(r.slab1),
-    slab2: typedRate(r.slab2),
+    rate: typedRate(r.rate),
     isBase: r.origin === "default",
   }));
 }
@@ -338,8 +336,7 @@ export function windowsToRows(windows: RateWindow[], key: () => string): HourRow
       origin: (base.has(w.start) ? "default" : "slot") as RowOrigin,
       from: Math.floor(parseHHmmss(w.start) / 3600),
       until: (parseHHmmss(w.end) + 1) / 3600,
-      slab1: String(w.slab1),
-      slab2: String(w.slab2),
+      rate: String(w.rate),
     }))
   );
 }

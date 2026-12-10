@@ -8,7 +8,7 @@ import { SwapAuditTable } from "@/components/swap-audit/SwapAuditTable";
 
 export default function SwapAuditPage() {
   return (
-    <AccessGuard module="swap_info">
+    <AccessGuard module="swap_audit">
       <Topbar title="Swap Audit" />
       <main className="flex flex-col flex-1 overflow-hidden">
         {/* Page controls */}

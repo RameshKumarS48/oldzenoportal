@@ -50,10 +50,10 @@ const RECORDS: RecordType[] = [
     ident("customerId", "Customers", 0.42), ident("vehicleId", "Vehicles", 0.4), ident("batteryId", "Batteries", 0.7),
   ], [L.station, L.customer, L.vehicle], "/swap-transactions"),
   rec("swap_charges", "Swap charges", "swap charge", "event", "pricing", 5200, [
-    date("chargedAt", "Time charged"), num("amount", "Amount", "KES", 210), num("slab1", "Slab 1 energy", "kWh", 1.2), num("slab2", "Slab 2 energy", "kWh", 0.7),
+    date("chargedAt", "Time charged"), num("amount", "Amount", "KES", 210), num("energy", "Energy", "kWh", 1.9), num("rate", "Rate", "KES/kWh", 90),
     cat("rateSlot", "Rate", ["Standard", "Custom window"]), cat("plan", "Pricing plan", ["Default", "Nairobi CBD", "Upcountry Saver", "Night Rider Promo", "Commuter Hours Pilot"]),
-  ], [L.station, L.customer], "/swap-station-pricing"),
-  rec("swap_sessions", "Swap audit sessions", "audit session", "event", "swap_info", 5200, [
+  ], [L.station, L.customer], "/network-pricing"),
+  rec("swap_sessions", "Swap audit sessions", "audit session", "event", "swap_audit", 5200, [
     date("startedAt", "Session start"), num("length", "Session length", "s", 140), num("steps", "Steps", "", 9),
     cat("verdict", "Verdict", ["Compliant", "Non-compliant"]), cat("scenario", "Scenario", ["Normal swap", "Double deposit", "Timeout", "Door forced", "RFID retry"]),
   ], [L.station], "/swap-audit"),
@@ -117,14 +117,14 @@ const RECORDS: RecordType[] = [
     date("timestamp", "Time"), cat("actionType", "Action", ["Bring-up", "Handover", "RFID link", "RFID unlink", "Sale", "Return", "Test ride", "Firmware check"]),
     cat("syncStatus", "Sync", ["Synced", "Pending", "Failed"]), cat("rfidStatus", "RFID", ["Linked", "Unlinked", "Mismatch"]), cat("tenant", "Tenant", PARTNERS),
   ], [L.vehicle], "/vehicle-tracking"),
-  rec("batteries", "Batteries", "battery", "thing", "vehicle", 39000, [
+  rec("batteries", "Batteries", "battery", "thing", "battery_tracking", 39000, [
     date("firstDeployedAt", "First deployed"), date("lastSeen", "Last seen"), num("soc", "State of charge", "%", 58), num("health", "Health", "%", 93), num("cycles", "Charge cycles", "", 410),
     cat("state", "State", ["Pre bring-up", "Ready 1", "Storage", "Ready 2", "Active", "Quarantine", "Retired"]), cat("assetType", "Held in", ["Station", "Vehicle", "Warehouse"]), region,
   ], [], "/battery-tracking"),
-  rec("battery_events", "Battery events", "battery event", "event", "vehicle", 900, [
+  rec("battery_events", "Battery events", "battery event", "event", "battery_tracking", 900, [
     date("at", "Time"), cat("type", "Event", ["Registered", "Bring-up 1", "Stored", "Charged in storage", "Bring-up 2", "Deployed", "Quarantined", "Repaired", "Released", "Retired"]),
   ], [L.battery]),
-  rec("battery_shipments", "Battery shipments", "shipment", "event", "vehicle", 2, [
+  rec("battery_shipments", "Battery shipments", "shipment", "event", "battery_tracking", 2, [
     date("arrivedAt", "Arrived"), num("batteries", "Batteries in shipment", "", 120), cat("warehouse", "Warehouse", ["Nairobi DC", "Mombasa Port", "Kampala DC"]),
   ]),
   rec("stations", "Swap stations", "swap station", "thing", "charging", 420, [

@@ -2,7 +2,7 @@
  * Seed for Custom Pricing. Kenya only, KES per kWh, all times EAT.
  *
  * Today's flat swap rate works out to ~90 KES/kWh (total_points / total_kWh on
- * the swap sample), so Default's daytime slab 1 stays at 90.
+ * the swap sample), so Default's rate stays at 90. One rate per window: no slabs.
  *
  * Every pricing screen reads a version's `windows`: the rest-of-day hours
  * (`b`, isBase) and the custom windows (`w`), and so does billing. The
@@ -58,14 +58,18 @@ export const PRICING_REGIONS: { key: SwapStation["region"]; label: string }[] = 
   { key: "nyeri", label: "Nyeri" },
 ];
 
-export interface PricingStation {
+/** Something a pricing plan prices: a swap station, or a fast charger (fc-pricing-plans.ts). */
+export interface PricingAsset {
+  /** Upper-case code: a station's "BS0021", a charger's asset ID. */
   id: string;
   shortAddress: string;
   longAddress: string;
-  region: SwapStation["region"];
   regionLabel: string;
-  /** Every station is in Kenya today. */
   country: CountryCode;
+}
+
+export interface PricingStation extends PricingAsset {
+  region: SwapStation["region"];
 }
 
 export const PRICING_STATIONS: PricingStation[] = SWAP_STATIONS.map((s) => ({
@@ -85,32 +89,33 @@ const RAMESH = "Ramesh Kumar";
 const WILLIE = "Willie Omondi";
 const VIJAY = "Vijayanand P";
 
-/** Shorthand for a custom window: start, end (both "HH:mm:ss", inclusive), slab 1, slab 2. */
-const w = (start: string, end: string, slab1: number, slab2: number): RateWindow => ({ start, end, slab1, slab2, isBase: false });
+/** Shorthand for a custom window: start, end (both "HH:mm:ss", inclusive) and its rate. */
+export const w = (start: string, end: string, rate: number): RateWindow => ({ start, end, rate, isBase: false });
 /** The same for rest-of-day hours. */
-const b = (start: string, end: string, slab1: number, slab2: number): RateWindow => ({ start, end, slab1, slab2, isBase: true });
-/** Hours linked to the Default Rate ("Fill with Default Rate"): a copy of Default's 90/70. */
-const l = (start: string, end: string): RateWindow => ({ start, end, slab1: 90, slab2: 70, isBase: true, linkedToDefault: true });
+export const b = (start: string, end: string, rate: number): RateWindow => ({ start, end, rate, isBase: true });
+/** Hours linked to the Default Rate ("Fill with Default Rate"): a copy of Default's rate. */
+export const linked = (start: string, end: string, rate: number): RateWindow => ({ start, end, rate, isBase: true, linkedToDefault: true });
+const l = (start: string, end: string) => linked(start, end, 90);
 
 /** Default is one rate for the whole day: the Default Rate. */
-const DEFAULT_WINDOWS = [b("00:00:00", "23:59:59", 90, 70)];
-const CBD_WINDOWS = [b("06:00:00", "16:59:59", 100, 80), w("17:00:00", "21:59:59", 110, 90), w("22:00:00", "05:59:59", 70, 55)];
-const UPCOUNTRY_WINDOWS = [b("06:00:00", "21:59:59", 80, 65), w("22:00:00", "05:59:59", 60, 50)];
-const NIGHT_RIDER_WINDOWS = [l("05:00:00", "16:59:59"), w("17:00:00", "22:59:59", 95, 75), w("23:00:00", "04:59:59", 55, 45)];
+const DEFAULT_WINDOWS = [b("00:00:00", "23:59:59", 90)];
+const CBD_WINDOWS = [b("06:00:00", "16:59:59", 100), w("17:00:00", "21:59:59", 110), w("22:00:00", "05:59:59", 70)];
+const UPCOUNTRY_WINDOWS = [b("06:00:00", "21:59:59", 80), w("22:00:00", "05:59:59", 60)];
+const NIGHT_RIDER_WINDOWS = [l("05:00:00", "16:59:59"), w("17:00:00", "22:59:59", 95), w("23:00:00", "04:59:59", 55)];
 const NOV_REVISION_WINDOWS = [
-  w("06:00:00", "07:59:59", 100, 80),
-  b("08:00:00", "16:59:59", 95, 75),
-  w("17:00:00", "21:59:59", 105, 85),
-  w("22:00:00", "05:59:59", 65, 50),
+  w("06:00:00", "07:59:59", 100),
+  b("08:00:00", "16:59:59", 95),
+  w("17:00:00", "21:59:59", 105),
+  w("22:00:00", "05:59:59", 65),
 ];
 /** Five slots at five different rates, around hours linked to the Default Rate: the day bar's full teal scale. */
 const COMMUTER_PILOT_WINDOWS = [
-  w("00:00:00", "04:59:59", 60, 48),
-  w("05:00:00", "06:59:59", 80, 62),
-  w("07:00:00", "09:59:59", 115, 95),
+  w("00:00:00", "04:59:59", 60),
+  w("05:00:00", "06:59:59", 80),
+  w("07:00:00", "09:59:59", 115),
   l("10:00:00", "15:59:59"),
-  w("16:00:00", "18:59:59", 105, 85),
-  w("19:00:00", "21:59:59", 95, 75),
+  w("16:00:00", "18:59:59", 105),
+  w("19:00:00", "21:59:59", 95),
   l("22:00:00", "23:59:59"),
 ];
 
@@ -121,7 +126,7 @@ const COMMUTER_PILOT_WINDOWS = [
  * change in the same edit (a hot reload between the two would save the old
  * seed under the new version).
  */
-export const SEED_REVISION = 13;
+export const SEED_REVISION = 14;
 
 export const SEED_PLANS: PricingPlan[] = [
   {
@@ -134,8 +139,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-default-1",
         effectiveFrom: "2026-01-01T00:00:00+03:00",
         windows: DEFAULT_WINDOWS,
-        baseSlab1: 90,
-        baseSlab2: 70,
+        baseRate: 90,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 90,
         customWindowStart: "00:00",
@@ -156,8 +160,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-nbo-cbd-1",
         effectiveFrom: "2026-09-01T00:00:00+03:00",
         windows: CBD_WINDOWS,
-        baseSlab1: 100,
-        baseSlab2: 80,
+        baseRate: 100,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 100,
         customWindowStart: "22:00",
@@ -178,8 +181,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-upcountry-1",
         effectiveFrom: "2026-09-15T00:00:00+03:00",
         windows: UPCOUNTRY_WINDOWS,
-        baseSlab1: 80,
-        baseSlab2: 65,
+        baseRate: 80,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 80,
         customWindowStart: "22:00",
@@ -200,8 +202,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-night-rider-1",
         effectiveFrom: "2026-09-10T00:00:00+03:00",
         windows: NIGHT_RIDER_WINDOWS,
-        baseSlab1: 90,
-        baseSlab2: 70,
+        baseRate: 90,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 90,
         customWindowStart: "23:00",
@@ -222,8 +223,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-nov-revision-1",
         effectiveFrom: "2026-10-21T15:30:00+03:00",
         windows: NOV_REVISION_WINDOWS,
-        baseSlab1: 95,
-        baseSlab2: 75,
+        baseRate: 95,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 95,
         customWindowStart: "22:00",
@@ -244,8 +244,7 @@ export const SEED_PLANS: PricingPlan[] = [
         id: "pv-peak-pilot-1",
         effectiveFrom: "2026-10-26T09:00:00+03:00",
         windows: COMMUTER_PILOT_WINDOWS,
-        baseSlab1: 90,
-        baseSlab2: 70,
+        baseRate: 90,
         // Legacy single-rate fields; billing reads `windows`.
         standardRate: 90,
         customWindowStart: "07:00",

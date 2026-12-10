@@ -175,13 +175,32 @@ export const useUsersStore = create<UsersState>()(
       // browser already has (invited, added by the Partners tab) and only adds
       // seed accounts it's missing, matched by email.
       // v4 added per-user permissions (missing = role defaults), so nothing to convert.
-      version: 4,
+      // v5 is the per-page permission revamp: everyone moves to their role's new
+      // defaults (hand-set lists are dropped, pending invites too), and the seed
+      // accounts that carry their own list (the two pricing writers) take the
+      // seed's role, status and list.
+      version: 5,
       migrate: (persisted, version) => {
         if (version < 2) return { users: SEED_USERS, invites: [] };
         const old = persisted as { users?: AppUser[]; invites?: PendingInvite[] } | undefined;
-        const users = old?.users ?? [];
+        let users = old?.users ?? [];
+        let invites = old?.invites ?? [];
+        if (version < 5) {
+          const seeded = new Map(SEED_USERS.filter((u) => u.permissions).map((u) => [u.email.toLowerCase(), u]));
+          users = users.map((old) => {
+            const u = { ...old };
+            delete u.permissions;
+            const seed = seeded.get(u.email.toLowerCase());
+            return seed ? { ...u, role: seed.role, status: seed.status, permissions: seed.permissions } : u;
+          });
+          invites = invites.map((old) => {
+            const i = { ...old };
+            delete i.permissions;
+            return i;
+          });
+        }
         const have = new Set(users.map((u) => u.email.toLowerCase()));
-        return { users: [...users, ...SEED_USERS.filter((u) => !have.has(u.email.toLowerCase()))], invites: old?.invites ?? [] };
+        return { users: [...users, ...SEED_USERS.filter((u) => !have.has(u.email.toLowerCase()))], invites };
       },
     }
   )

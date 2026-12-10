@@ -49,7 +49,7 @@ export const colorOf = (color: BandColor) => FILLS[color];
  * isn't a number yet. A plan's own window at the Default Rate's values is
  * still its own, so it's teal.
  */
-export function bandColors<W extends Pick<RateWindow, "slab1" | "slab2" | "linkedToDefault">>(windows: W[], isDefaultPlan: boolean): BandColor[] {
+export function bandColors<W extends Pick<RateWindow, "rate" | "linkedToDefault">>(windows: W[], isDefaultPlan: boolean): BandColor[] {
   const shades = rateShades(windows.filter((w) => !isDefaultRate(w, isDefaultPlan)));
   return windows.map((w) => (isDefaultRate(w, isDefaultPlan) ? "base" : shadeOf(shades, w) ?? "none"));
 }
@@ -94,6 +94,7 @@ const LABEL_PX = 32;
 const boundaryLabel = (at: number) => fmtHHmm(at >= DAY_SECONDS ? DAY_SECONDS - 1 : at);
 
 const rate = (n: number) => (Number.isFinite(n) ? String(n) : "–");
+const rateOf = rate;
 
 /**
  * The day as a 24 h strip: one band per window, no text inside, 2px of white
@@ -103,8 +104,7 @@ const rate = (n: number) => (Number.isFinite(n) ? String(n) : "–");
  * the boundary times sit at their boundaries; where two would overlap, a real
  * boundary beats the day's ends, then the earlier one wins.
  *
- * Hovering or focusing a band shows its rates ("Slab 1 KES 110 · Slab 2 KES
- * 90 per kWh") and reports its id through `onHighlight` and its colour
+ * Hovering or focusing a band shows its rate ("KES 110 per kWh") and reports its id through `onHighlight` and its colour
  * through `onHighlightColor`. `highlighted` (an id) outlines that band and
  * dims the rest; `highlightedColor` (a rate's colour, as a legend names it)
  * dims every band in another colour. Times on the bar are HH:mm; the day
@@ -129,8 +129,8 @@ export function DayBandBar({
   onHighlightColor?: (color: BandColor | null) => void;
   compact?: boolean;
   /**
-   * The plans table: label each rate above the bar ("100/80"), at the start of its widest
-   * segment, and a tooltip with the times and each slab spelt out.
+   * The plans table: label each rate above the bar ("100"), at the start of its widest
+   * segment, and a tooltip with the times and the rate spelt out.
    */
   rateLabels?: boolean;
   /** The plan's currency, for the rates in the tooltip. */
@@ -171,7 +171,7 @@ export function DayBandBar({
 
   // One rate label per colour (each colour is one rate), at the start of that rate's widest segment.
   const rates = rateLabels ? rateSpots(bands) : [];
-  const ratesKey = rates.map((l) => `${l.color}:${l.slab1}/${l.slab2}`).join("|");
+  const ratesKey = rates.map((l) => `${l.color}:${l.rate}`).join("|");
   const measureRef = useRef<HTMLDivElement>(null);
   const [labelWidths, setLabelWidths] = useState<Record<string, number>>({});
   // Each label's real width, from invisible copies, so the layout never guesses at text widths.
@@ -194,7 +194,7 @@ export function DayBandBar({
     // A start the axis had no room to label goes in the tooltip, so the times are never lost.
     const unlabelled = !labels.some((l) => l.at === parseHHmmss(item.window.start));
     if (rateLabels) {
-      // The plans table: how long the window runs and each slab, on one line. Its times are on the
+      // The plans table: how long the window runs and its rate, on one line. Its times are on the
       // axis, so they lead the line only when the axis had no room to label its start.
       const parts = tipParts(item, currency);
       setTip({ text: "", parts: unlabelled ? [fmtRateWindowHHmm(item.window), ...parts] : parts, color: item.color, x: r.left + r.width / 2, y: r.top });
@@ -222,21 +222,21 @@ export function DayBandBar({
           <div ref={measureRef} className="invisible absolute flex" inert>
             {rates.map((l) => (
               <span key={l.color} data-key={l.color} className={RATE_LABEL}>
-                <RateText slab1={l.slab1} slab2={l.slab2} />
+                {rate(l.rate)}
               </span>
             ))}
           </div>
           {placed.map((p) => {
-            const rate = rates.find((l) => String(l.color) === p.key)!;
+            const spot = rates.find((l) => String(l.color) === p.key)!;
             return (
               <span
                 key={p.key}
-                onMouseEnter={() => onHighlightColor?.(rate.color)}
+                onMouseEnter={() => onHighlightColor?.(spot.color)}
                 onMouseLeave={() => onHighlightColor?.(null)}
                 className={cn(RATE_LABEL, "absolute top-0 cursor-default")}
                 style={{ left: p.left }}
               >
-                <RateText slab1={rate.slab1} slab2={rate.slab2} />
+                {rateOf(spot.rate)}
               </span>
             );
           })}
@@ -337,30 +337,20 @@ export function DayBandBar({
 }
 
 /** A rate label's text style: small, tabular, in the default text colour. */
-// 12px regular on a 16px line; slab 1 slate-700, "/slab 2" slate-500 (RateText), one baseline.
+// 12px regular on a 16px line, slate-700.
 const RATE_LABEL = "whitespace-nowrap text-xs leading-4 text-slate-700 tabular-nums";
 
-/** A rate label, "90/70": slab 1 in the label colour, "/" and slab 2 muted, never lighter than slate-500 (4.5:1 on white). */
-function RateText({ slab1, slab2 }: { slab1: number; slab2: number }) {
-  return (
-    <>
-      {rate(slab1)}
-      <span className="text-slate-500">/{rate(slab2)}</span>
-    </>
-  );
-}
-
-/** The plans table's tooltip, one line: how long the window runs, then each slab's rate. */
+/** The plans table's tooltip, one line: how long the window runs, then its rate. */
 function tipParts({ window: w }: BandItem, currency: string): string[] {
   const hours = Math.round((windowBoundary(w) - parseHHmmss(w.start) + DAY_SECONDS) % DAY_SECONDS / 3600) || 24;
-  return [`${hours}h`, `Slab 1: ${rate(w.slab1)} ${currency}/kWh`, `Slab 2: ${rate(w.slab2)} ${currency}/kWh`];
+  return [`${hours}h`, `${rate(w.rate)} ${currency}/kWh`];
 }
 
 /**
  * Each rate's label and where it wants to sit: one per colour, at the start
  * (as a fraction of the day) of that colour's widest piece.
  */
-function rateSpots(bands: (BandItem & { a: number; b: number })[]): { color: BandColor; slab1: number; slab2: number; start: number }[] {
+function rateSpots(bands: (BandItem & { a: number; b: number })[]): { color: BandColor; rate: number; start: number }[] {
   const widest = new Map<BandColor, BandItem & { a: number; b: number }>();
   for (const band of bands) {
     const best = widest.get(band.color);
@@ -368,8 +358,7 @@ function rateSpots(bands: (BandItem & { a: number; b: number })[]): { color: Ban
   }
   return [...widest.values()].map((band) => ({
     color: band.color,
-    slab1: band.window.slab1,
-    slab2: band.window.slab2,
+    rate: band.window.rate,
     start: band.a,
   }));
 }
@@ -401,8 +390,8 @@ function uncovered(bands: { a: number; b: number }[]): { a: number; b: number }[
 
 /** The tooltip: the band's rates, which the bar can't show; its times are already on the axis. */
 function tipText({ window: w }: BandItem, currency: string): string {
-  if (!Number.isFinite(w.slab1) && !Number.isFinite(w.slab2)) return "No rates yet";
-  return `Slab 1 ${currency} ${rate(w.slab1)} · Slab 2 ${currency} ${rate(w.slab2)} per kWh`;
+  if (!Number.isFinite(w.rate)) return "No rate yet";
+  return `${currency} ${rate(w.rate)} per kWh`;
 }
 
 

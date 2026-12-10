@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { toast } from "@/store/toast";
 import { usePricingStore } from "@/store/pricing-plans";
-import { ALL_STATION_IDS } from "@/lib/mock/pricing-plans";
+import { countUnits, usePricingNetwork } from "@/lib/pricing/network";
 import { stationsOnPlan } from "@/lib/pricing/engine";
 import type { PricingPlan } from "@/lib/pricing/types";
 import { inputCls, useActorName, usePricingBook } from "./shared";
@@ -17,10 +17,11 @@ export function DeletePlanModal({ plan, onClose, onDeleted }: { plan: PricingPla
   const deletePlan = usePricingStore((s) => s.deletePlan);
   const actor = useActorName();
   const book = usePricingBook();
+  const net = usePricingNetwork();
   const [typed, setTyped] = useState("");
   const [now] = useState(() => new Date().toISOString());
 
-  const stations = stationsOnPlan(book, plan.id, ALL_STATION_IDS, now).length;
+  const stations = stationsOnPlan(book, plan.id, net.allIds, now).length;
   const matches = typed.trim().toLowerCase() === plan.name.toLowerCase();
 
   function handleConfirm() {
@@ -32,7 +33,7 @@ export function DeletePlanModal({ plan, onClose, onDeleted }: { plan: PricingPla
     const moved = res.moved ?? 0;
     toast.info(
       "Plan deleted",
-      moved > 0 ? `${plan.name} was deleted. ${moved} station${moved === 1 ? "" : "s"} moved to Default.` : `${plan.name} was deleted.`
+      moved > 0 ? `${plan.name} was deleted. ${countUnits(net, moved)} moved to Default.` : `${plan.name} was deleted.`
     );
     onDeleted();
   }
@@ -48,12 +49,12 @@ export function DeletePlanModal({ plan, onClose, onDeleted }: { plan: PricingPla
       onConfirm={handleConfirm}
     >
       {stations === 0 ? (
-        "This plan has no stations."
+        `This plan has no ${net.units}.`
       ) : (
         <div className="space-y-3">
           <p>
-            Its {stations} station{stations === 1 ? "" : "s"} move{stations === 1 ? "s" : ""} to Default and pay the Default
-            plan&apos;s rates for swaps from now. Past swaps keep their prices.
+            Its {countUnits(net, stations)} move{stations === 1 ? "s" : ""} to Default and pay{stations === 1 ? "s" : ""} the Default
+            plan&apos;s rates for {net.sessions} from now. Past {net.sessions} keep their prices.
           </p>
           <div>
             <label htmlFor="delete-plan-name" className="block text-xs text-slate-500 mb-1">

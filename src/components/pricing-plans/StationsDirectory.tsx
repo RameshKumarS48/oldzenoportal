@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
-import { PRICING_STATIONS } from "@/lib/mock/pricing-plans";
+import { cap, usePricingNetwork } from "@/lib/pricing/network";
 import { Pagination } from "@/components/ui/Pagination";
 import { stationNow } from "@/lib/pricing/history";
 import { fmtEat } from "@/lib/pricing/format";
@@ -10,20 +10,21 @@ import { StationHistoryDrawer } from "./StationHistoryDrawer";
 import { usePricingBook, usePricingNow } from "./shared";
 
 /**
- * Every swap station and the plan it's on now, with when it joined and who
+ * Every station (or fast charger) on the network and the plan it's on now, with when it joined and who
  * moved it last. A row opens the station's history. Search matches the code,
  * either address, the region or the plan. The header row stays in view as
  * the rows scroll.
  */
 export function StationsDirectory() {
   const book = usePricingBook();
+  const net = usePricingNetwork();
   const now = usePricingNow();
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
 
-  const rows = useMemo(() => PRICING_STATIONS.map((s) => ({ ...s, ...stationNow(book, s.id, now) })), [book, now]);
+  const rows = useMemo(() => net.assets.map((s) => ({ ...s, ...stationNow(book, s.id, now) })), [book, net, now]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
@@ -48,8 +49,8 @@ export function StationsDirectory() {
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search stations or plans"
-            aria-label="Search stations by code, address, region or plan"
+            placeholder={`Search ${net.units} or plans`}
+            aria-label={`Search ${net.units} by code, address, region or plan`}
             className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#003B49]/20 focus:border-[#003B49] w-60"
           />
         </div>
@@ -59,8 +60,8 @@ export function StationsDirectory() {
         <div className="max-h-[65vh] overflow-auto">
         <table className="w-full text-sm min-w-[760px]">
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[inset_0_-1px_0_#e2e8f0]">
-            <tr className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-              <th className="px-4 py-2.5">Station</th>
+            <tr className="text-left text-xs font-semibold text-slate-700">
+              <th className="px-4 py-2.5">{cap(net.unit)}</th>
               <th className="px-4 py-2.5">Region</th>
               <th className="px-4 py-2.5">Plan now</th>
               <th className="px-4 py-2.5">Since</th>
@@ -71,7 +72,7 @@ export function StationsDirectory() {
           <tbody className="divide-y divide-slate-100">
             {visible.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-400">No station matches “{query.trim()}”.</td>
+                <td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-400">No {net.unit} matches “{query.trim()}”.</td>
               </tr>
             )}
             {shown.map((r) => (

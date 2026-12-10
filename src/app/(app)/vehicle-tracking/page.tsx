@@ -14,6 +14,7 @@ import { VehicleTable } from "@/components/asset-tracking/VehicleTable";
 import { VehicleMap } from "@/components/asset-tracking/VehicleMap";
 import { useVisibleColumns, withoutHidden, type ColumnId } from "@/components/asset-tracking/vehicle-columns";
 import { useCanSeeAgreements } from "@/components/asset-tracking/agreement-access";
+import { ACCOUNT_STATUS_LABEL, accountStatusFor } from "@/lib/mock/customer-account-status";
 import { agreementsFor, formatUtc, summarize, type AgreementType } from "@/lib/mock/vehicle-agreements";
 
 /** The export's agreement columns: the overall status, then each agreement's status and signed time (UTC). */
@@ -48,7 +49,7 @@ async function exportToXLSX(
   const sheet = workbook.addWorksheet("Vehicle Tracking");
 
   const headers = [
-    "VIN", "Customer Name", "Customer Phone", "Status", "Tenant", "Store Code",
+    "VIN", "Customer Name", "Customer Phone", ACCOUNT_STATUS_LABEL, "Status", "Tenant", "Store Code",
     "Date of Sale", "Odometer", "Plate", "IMEI", "Connectivity", "Last Connected",
     "Immobilization", "SOC", "Lat", "Long", "VCU", "ZeConnect", "EVCC",
     ...(includeAgreements ? AGREEMENT_HEADERS : []),
@@ -61,7 +62,7 @@ async function exportToXLSX(
 
   vehicles.forEach((v) => {
     sheet.addRow([
-      v.vin, v.customerName, v.customerPhone, v.status, v.tenant, v.storeCode,
+      v.vin, v.customerName, v.customerPhone, accountStatusFor(v) ?? "", v.status, v.tenant, v.storeCode,
       v.dateOfSale, v.odometer, v.plate, v.imei, v.connectivity, v.lastConnected,
       v.immobilization, v.soc, v.lat, v.long, v.vcuFirmware, v.zeConnectFirmware, v.evccFirmware,
       ...(includeAgreements ? agreementCells(v) : []),

@@ -10,8 +10,10 @@ import {
   ConnectivityBadge,
   ImmobilizationBadge,
   VehicleStatusPill,
+  StatusLabel,
 } from "@/components/ui/StatusIndicator";
 import { agreementSummaryFor } from "@/lib/mock/vehicle-agreements";
+import { ACCOUNT_STATUS_DOT, accountStatusFor } from "@/lib/mock/customer-account-status";
 import { COLUMNS, type ColumnId } from "./vehicle-columns";
 import { AgreementsCellContent } from "./AgreementStatus";
 
@@ -80,6 +82,10 @@ function Cell({ id, v }: { id: ColumnId; v: AssetVehicle }) {
       return <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{v.customerPhone ? <CopyButton value={v.customerPhone} label="customer phone" /> : <Dash />}</td>;
     case "tenant":
       return <td title={v.tenant || undefined} className="px-3 py-2.5 text-slate-600 whitespace-nowrap truncate">{v.tenant || <Dash />}</td>;
+    case "accountStatus": {
+      const status = accountStatusFor(v);
+      return <td className="px-3 py-2.5 whitespace-nowrap">{status ? <StatusLabel dot={ACCOUNT_STATUS_DOT[status]}>{status}</StatusLabel> : <Dash />}</td>;
+    }
     case "agreements":
       return <td className="px-3 py-2.5 whitespace-nowrap"><AgreementsCellContent summary={agreementSummaryFor(v)} /></td>;
     case "status":

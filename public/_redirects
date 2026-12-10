@@ -1,0 +1,9 @@
+# Served by Cloudflare static assets (the live Portal is a static build).
+/ /vehicle-tracking 302
+/dashboard /vehicle-tracking 302
+# Asset Tracking was renamed Vehicle Tracking; old links and bookmarks still work.
+/asset-tracking /vehicle-tracking 301
+/asset-tracking/* /vehicle-tracking/:splat 301
+# Swap Station Pricing became Network Pricing; its plans live under /network-pricing/swap.
+/swap-station-pricing /network-pricing 301
+/swap-station-pricing/* /network-pricing/swap/:splat 301

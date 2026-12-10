@@ -150,7 +150,7 @@ function EscalationBanner() {
 
 // ── Audit Trail Row ──────────────────────────────────────────────────────────
 
-function AuditTrail({ alert, swapAuditHref }: { alert: TamperingAlert; swapAuditHref: string }) {
+function AuditTrail({ alert, swapAuditHref }: { alert: TamperingAlert; swapAuditHref: string | null }) {
   const events: { label: string; time?: string; note?: string; color: string }[] = [
     { label: "Alert detected", time: alert.detectedAt, note: alert.detectionReason, color: "bg-slate-400" },
     ...(alert.reviewedAt ? [{ label: `Status → ${STATUS_LABELS[alert.status]}`, time: alert.reviewedAt, note: alert.reviewNote, color: alert.status === "approved" ? "bg-emerald-500" : alert.status === "rejected" ? "bg-slate-400" : "bg-blue-500" }] : []),
@@ -183,14 +183,14 @@ function AuditTrail({ alert, swapAuditHref }: { alert: TamperingAlert; swapAudit
 
       {/* Navigation only, for every alert whatever its status. Styled as the Swap
           Audit drawer's Previous/Next buttons. */}
-      <div className="mt-3">
+      {swapAuditHref && <div className="mt-3">
         <Link
           href={swapAuditHref}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
         >
           View in Swap Audit <ArrowRight className="w-3 h-3" />
         </Link>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -339,7 +339,10 @@ function NoteModal({
 
 export function TamperingAlertsView() {
   const user = useAuthStore((s) => s.user);
-  const canWrite = useAccess().canWrite("swap_info");
+  const access = useAccess();
+  const canWrite = access.canWrite("swap_info");
+  // Swap Audit is its own permission: no link there for someone who can't open it.
+  const canOpenAudit = access.canView("swap_audit");
   const { alerts, approveAlert, rejectAlert, markInvestigating, sendNotification, toggleRfid, reopenAlert } =
     useTamperingAlertsStore();
 
@@ -776,7 +779,7 @@ export function TamperingAlertsView() {
                     {expanded && (
                       <tr key={`${alert.id}-audit`}>
                         <td colSpan={10} className="p-0">
-                          <AuditTrail alert={alert} swapAuditHref={swapAuditHref(alert)} />
+                          <AuditTrail alert={alert} swapAuditHref={canOpenAudit ? swapAuditHref(alert) : null} />
                         </td>
                       </tr>
                     )}

@@ -22,9 +22,9 @@ import { ClearFiltersButton } from "@/components/ui/ClearFiltersButton";
 import { FilterChip, FilterChips } from "@/components/ui/FilterChip";
 import { usePricingBook, SlotBadge } from "@/components/pricing-plans/shared";
 import { priceSwapRecords, billingStation } from "@/lib/pricing/swap";
-import { SLAB1_DAILY_KWH, type SwapPrice } from "@/lib/pricing/engine";
+import type { SwapPrice } from "@/lib/pricing/engine";
 import { EVENT_LABELS, SLOT_LABELS, fmtEatTime, fmtKes } from "@/lib/pricing/format";
-import { fmtRateWindow, fmtSlabs } from "@/lib/pricing/windows";
+import { fmtRateWindow, rateText } from "@/lib/pricing/windows";
 
 // ── Formatting ────────────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ function exportCSV(records: SwapRecord[], prices: Map<string, SwapPrice>) {
     "Bins", "DispenseStation", "CollectStation",
     "RfidMismatch", "Skipped", "Flagged", "ManualIgnore", "Status", "ErrorNote",
     "BillingStation", "PricingPlan", "RateType", "Window",
-    "Slab1KESPerKWh", "Slab2KESPerKWh", "Slab1KWh", "Slab2KWh", "AmountKES",
+    "RateKESPerKWh", "AmountKES",
     "RfidTapAt", "DepositAt", "CollectionAt", "CompletedAt",
   ];
   const rows = records.map((r) => {
@@ -68,7 +68,7 @@ function exportCSV(records: SwapRecord[], prices: Map<string, SwapPrice>) {
       hasRfidMismatch(r), r.skipped, r.flagged, r.manualIgnore,
       SWAP_STATUS_META[swapStatus(r)].label, r.errorNote ?? "",
       billingStation(r), p.planName, SLOT_LABELS[p.slot], fmtRateWindow(p.window),
-      p.window.slab1, p.window.slab2, p.slab1KWh.toFixed(3), p.slab2KWh.toFixed(3), p.amount.toFixed(2),
+      p.window.rate, p.amount.toFixed(2),
       at("rfid_tap"), at("deposit"), at("collection"), at("completed"),
     ];
   });
@@ -98,13 +98,9 @@ function DetailField({ label, value }: { label: string; value: React.ReactNode }
  * Only the completed row is billed: its plan was locked at the RFID tap and
  * its window comes from the completion time.
  */
-/** "1.000 kWh × 110 + 1.100 kWh × 90 = KES 209.00", leaving out an empty slab. */
+/** "2.100 kWh × 110 = KES 231.00". */
 function billedBreakdown(p: SwapPrice): string {
-  const parts = [
-    ...(p.slab1KWh > 0 || p.slab2KWh === 0 ? [`${p.slab1KWh.toFixed(3)} kWh × ${p.window.slab1}`] : []),
-    ...(p.slab2KWh > 0 ? [`${p.slab2KWh.toFixed(3)} kWh × ${p.window.slab2}`] : []),
-  ];
-  return `${parts.join(" + ")} = ${fmtKes(p.amount, 2)}`;
+  return `${p.kWh.toFixed(3)} kWh × ${p.window.rate} = ${fmtKes(p.amount, 2)}`;
 }
 
 function PricingTimeline({ record, price }: { record: SwapRecord; price: SwapPrice }) {
@@ -118,7 +114,7 @@ function PricingTimeline({ record, price }: { record: SwapRecord; price: SwapPri
         <table className="w-full text-[11px] min-w-[640px]">
           <thead>
             <tr className="text-left text-slate-400">
-              {["Event", "Time (EAT)", "Plan", "Window", "Slab 1 / 2 (KES/kWh)", ""].map((h) => (
+              {["Event", "Time (EAT)", "Plan", "Window", "Rate (KES/kWh)", ""].map((h) => (
                 <th key={h} className="pb-1.5 pr-4 font-semibold whitespace-nowrap">{h}</th>
               ))}
             </tr>
@@ -133,7 +129,7 @@ function PricingTimeline({ record, price }: { record: SwapRecord; price: SwapPri
                   <SlotBadge slot={e.slot} />
                   <span className="ml-1.5 text-slate-500 tabular-nums">{fmtRateWindow(e.window)}</span>
                 </td>
-                <td className="py-1.5 pr-4 text-slate-700 tabular-nums whitespace-nowrap">{fmtSlabs(e.window)}</td>
+                <td className="py-1.5 pr-4 text-slate-700 tabular-nums whitespace-nowrap">{rateText(e.window)}</td>
                 <td className="py-1.5 pr-4 text-slate-700 whitespace-nowrap">
                   {e.charged ? `Billed: ${billedBreakdown(price)}` : ""}
                 </td>
@@ -143,8 +139,7 @@ function PricingTimeline({ record, price }: { record: SwapRecord; price: SwapPri
         </table>
       </div>
       <p className="text-[11px] text-slate-400 mt-1.5">
-        Plan locked at the RFID tap; window set by completion time. Slab 1 covers the rider&apos;s first{" "}
-        {SLAB1_DAILY_KWH} kWh of the day ({price.kWhEarlierToday.toFixed(3)} kWh used on earlier swaps).
+        Plan locked at the RFID tap; window set by completion time. Billed at that window&apos;s rate per kWh.
         {lockedChanged && " The station's plan changed during this swap, so the rider kept the plan in force at the tap."}
       </p>
     </div>
@@ -492,7 +487,7 @@ export function SwapRecordsTable() {
                       <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{price.planName}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <SlotBadge slot={price.slot} />
-                        <span className="block text-[10px] text-slate-400 mt-0.5 tabular-nums">{fmtSlabs(price.window)} KES/kWh</span>
+                        <span className="block text-[10px] text-slate-400 mt-0.5 tabular-nums">{rateText(price.window)} KES/kWh</span>
                       </td>
                       <td className="px-3 py-2.5 text-right font-semibold text-slate-700 whitespace-nowrap tabular-nums">
                         {fmtKes(price.amount, 2)}

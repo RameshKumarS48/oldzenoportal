@@ -6,7 +6,7 @@ import type { AssetVehicle } from "@/store/asset-tracking";
 export type ColumnId =
   | "vin" | "plate" | "customerName" | "customerPhone" | "tenant" | "status" | "connectivity"
   | "immobilization" | "dateOfSale" | "imei" | "storeCode" | "odometer" | "vcu" | "zeConnect" | "evcc"
-  | "agreements";
+  | "agreements" | "accountStatus";
 
 /**
  * The list's columns, in display order. `sortKey` marks the sortable ones and
@@ -23,6 +23,8 @@ export const COLUMNS: { id: ColumnId; label: string; width: number; sortKey?: ke
   { id: "plate", label: "Plate", width: 84, byDefault: true },
   { id: "customerName", label: "Customer Name", width: 152, sortKey: "customerName", byDefault: true },
   { id: "customerPhone", label: "Customer Phone", width: 132, byDefault: true },
+  // The customer's account: Blacklisted or Whitelisted (customer-account-status.ts). Not sortable.
+  { id: "accountStatus", label: "Account Status", width: 128, byDefault: true },
   { id: "tenant", label: "Tenant", width: 200, byDefault: true },
   { id: "status", label: "Status", width: 76, byDefault: true },
   // Sorts by the status itself; the last-connected text doesn't sort by time (see the decisions doc).
@@ -88,7 +90,8 @@ function subscribe(onChange: () => void) {
  * localStorage. The server render and any storage failure fall back to the default set.
  */
 export function useVisibleColumns(userId: string | undefined): [ColumnId[], (cols: ColumnId[]) => void] {
-  const key = `zeno:asset-tracking:columns:${userId ?? "anonymous"}`;
+  // v2: Account Status joined the default columns, so earlier saved selections start again from the default.
+  const key = `zeno:asset-tracking:columns:v2:${userId ?? "anonymous"}`;
   const raw = useSyncExternalStore(subscribe, () => read(key), () => null);
   const visible = useMemo(() => parse(raw), [raw]);
 

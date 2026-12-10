@@ -1,4 +1,4 @@
-// Checks the Swap Station Pricing rules in src/lib/pricing: billing
+// Checks the Network Pricing rules in src/lib/pricing: billing
 // (engine.ts), the window rules (windows.ts) and the plan form's rows
 // (hour-rows.ts).
 // Run with: node scripts/check-pricing.mjs   (Node 23+ strips the TS types)
@@ -97,7 +97,7 @@ check("plan change mid-swap: plan locked at tap, slot from completion", () => {
   }, 2);
   assert.equal(p.planId, "default");
   assert.equal(p.slot, "custom_window");
-  assert.equal(p.window.slab1, 70);
+  assert.equal(p.window.rate, 70);
   assert.equal(p.amount, 140);
   // The collection row reads the book after midnight and would have used Saver.
   assert.equal(p.events.find((e) => e.event === "collection").planId, "saver");
@@ -113,11 +113,12 @@ check("slot flips when the swap completes after the window opens", () => {
   }, 1);
   assert.equal(p.events[0].slot, "standard");
   assert.equal(p.slot, "custom_window");
-  assert.equal(p.window.slab1, 55);
+  assert.equal(p.window.rate, 55);
 });
 
-// ── Windows with slab rates (what the plan form saves) ──
-const win = (start, end, slab1, slab2, isBase = false) => ({ start, end, slab1, slab2, isBase });
+// ── Windows (what the plan form saves): one rate each, no slabs ──
+// The fourth argument is unused: it was slab 2 before plans went to a single rate.
+const win = (start, end, rate, _unused, isBase = false) => ({ start, end, rate, isBase });
 const cbd = {
   ...v("c1", "2026-09-01T00:00:00+03:00", 100, 70),
   windows: [win("06:00:00", "16:59:59", 100, 80, true), win("17:00:00", "21:59:59", 110, 90), win("22:00:00", "05:59:59", 70, 55)],
@@ -131,39 +132,37 @@ const swapAt = (t) => ({ rfidTapAt: t, depositAt: t, collectionAt: t, completedA
 check("windows are billed at the window the screens show", () => {
   // The legacy fields alone would bill this at the Standard 100.
   const p = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T18:30:00+03:00"), 2);
-  assert.equal(p.window.slab1, 110);
+  assert.equal(p.window.rate, 110);
   assert.equal(p.slot, "custom_window");
   assert.equal(p.amount, 220);
 });
 
 check("inclusive window end: 21:59:59 is still the evening window", () => {
-  assert.equal(priceSwap(windowBook, "BS0027", swapAt("2026-10-27T21:59:59+03:00"), 1).window.slab1, 110);
-  assert.equal(priceSwap(windowBook, "BS0027", swapAt("2026-10-27T22:00:00+03:00"), 1).window.slab1, 70);
+  assert.equal(priceSwap(windowBook, "BS0027", swapAt("2026-10-27T21:59:59+03:00"), 1).window.rate, 110);
+  assert.equal(priceSwap(windowBook, "BS0027", swapAt("2026-10-27T22:00:00+03:00"), 1).window.rate, 70);
 });
 
-check("slab 1 covers the first 3 kWh of the day, slab 2 the rest", () => {
-  const fresh = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T10:00:00+03:00"), 2);
-  assert.equal(fresh.amount, 200); // 2 × 100
-  const split = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T10:00:00+03:00"), 2, 2);
-  assert.equal(split.slab1KWh, 1);
-  assert.equal(split.slab2KWh, 1);
-  assert.equal(split.amount, 180); // 1 × 100 + 1 × 80
-  const spent = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T10:00:00+03:00"), 2, 5);
-  assert.equal(spent.amount, 160); // 2 × 80
+check("one rate per window: every kWh is billed at it, however much the rider used earlier", () => {
+  const two = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T10:00:00+03:00"), 2);
+  assert.equal(two.amount, 200); // 2 × 100
+  const big = priceSwap(windowBook, "BS0027", swapAt("2026-10-27T10:00:00+03:00"), 7.5);
+  assert.equal(big.amount, 750); // 7.5 × 100: nothing gets cheaper past 3 kWh
+  assert.equal("slab1KWh" in big, false);
+  assert.equal("slab2" in big.window, false);
 });
 
-check("versions without windows bill one rate for both slabs", () => {
-  const p = priceSwap(book, "BS0099", swapAt("2026-10-27T10:00:00+03:00"), 2, 5);
-  assert.equal(p.amount, 180); // Default legacy 90, slab 2 = slab 1
+check("versions without windows bill their one legacy rate", () => {
+  const p = priceSwap(book, "BS0099", swapAt("2026-10-27T10:00:00+03:00"), 2);
+  assert.equal(p.amount, 180); // Default legacy 90
 });
 
 // ── Plan form: slots first, fill the rest from Default ──
 let seq = 0;
 const key = () => `k${++seq}`;
-const slot = (from, until, slab1 = "110", slab2 = "90") => ({ key: key(), origin: "slot", from, until, slab1, slab2, color: 0 });
+const slot = (from, until, rate = "110") => ({ key: key(), origin: "slot", from, until, rate, color: 0 });
 const DEFAULT_WINDOWS = [win("06:00:00", "21:59:59", 90, 70, true), win("22:00:00", "05:59:59", 70, 55)];
 const { fillFromDefault, gapStretches, uncoveredHours, setUntil, setFrom, addRow, addBlocked, rowsToWindows, rateError, cleanRate, windowsToRows, fromChoices, untilChoices } = rowsLib;
-const hours = (rows) => rows.map((r) => `${r.origin}:${r.from}-${r.until}:${r.slab1}/${r.slab2}`);
+const hours = (rows) => rows.map((r) => `${r.origin}:${r.from}-${r.until}:${r.rate}`);
 
 check("gaps are read within the day: one crossing midnight is two stretches", () => {
   const rows = [slot(6, 10), slot(17, 20)];
@@ -174,21 +173,21 @@ check("gaps are read within the day: one crossing midnight is two stretches", ()
 check("fill makes one continuous row per gap at Default's Default Rate, split only at midnight", () => {
   const filled = fillFromDefault([slot(6, 10), slot(17, 20)], DEFAULT_WINDOWS, key);
   assert.deepEqual(hours(filled), [
-    "default:0-6:90/70", "slot:6-10:110/90", "default:10-17:90/70", "slot:17-20:110/90", "default:20-24:90/70",
+    "default:0-6:90", "slot:6-10:110", "default:10-17:90", "slot:17-20:110", "default:20-24:90",
   ]);
   assert.equal(uncoveredHours(filled).length, 0);
   assert.equal(validateWindows(rowsToWindows(filled)), null);
-  assert.deepEqual(hours(fillFromDefault([slot(6, 18)], DEFAULT_WINDOWS, key)), ["default:0-6:90/70", "slot:6-18:110/90", "default:18-24:90/70"]);
-  assert.deepEqual(hours(fillFromDefault([], DEFAULT_WINDOWS, key)), ["default:0-24:90/70"]);
+  assert.deepEqual(hours(fillFromDefault([slot(6, 18)], DEFAULT_WINDOWS, key)), ["default:0-6:90", "slot:6-18:110", "default:18-24:90"]);
+  assert.deepEqual(hours(fillFromDefault([], DEFAULT_WINDOWS, key)), ["default:0-24:90"]);
 });
 
 check("fill falls back to Default's rate at the gap's start when Default has no single Default Rate", () => {
   const mixed = [win("06:00:00", "21:59:59", 90, 70, true), win("22:00:00", "05:59:59", 70, 55, true)];
-  assert.deepEqual(hours(fillFromDefault([slot(6, 22)], mixed, key)), ["default:0-6:70/55", "slot:6-22:110/90", "default:22-24:70/55"]);
+  assert.deepEqual(hours(fillFromDefault([slot(6, 22)], mixed, key)), ["default:0-6:70", "slot:6-22:110", "default:22-24:70"]);
 });
 
 check("with no Default to copy (another currency) fill adds the hours with blank rates", () => {
-  assert.deepEqual(hours(fillFromDefault([slot(6, 18)], null, key)), ["default:0-6:/", "slot:6-18:110/90", "default:18-24:/"]);
+  assert.deepEqual(hours(fillFromDefault([slot(6, 18)], null, key)), ["default:0-6:", "slot:6-18:110", "default:18-24:"]);
 });
 
 check("rate limits follow the currency: KES 1–500, UGX 1–20,000", () => {
@@ -215,7 +214,7 @@ check("a widened slot trims or splits a filled row; a narrowed one leaves a gap"
   let rows = fillFromDefault([slot(6, 10)], DEFAULT_WINDOWS, key);
   const i = rows.findIndex((r) => r.origin === "slot");
   rows = setUntil(rows, i, 12, key); // 06–12 takes 10–12 from the 10–24 Default Rate row
-  assert.deepEqual(hours(rows.filter((r) => r.origin === "default")), ["default:0-6:90/70", "default:12-24:90/70"]);
+  assert.deepEqual(hours(rows.filter((r) => r.origin === "default")), ["default:0-6:90", "default:12-24:90"]);
   assert.equal(uncoveredHours(rows).length, 0);
   const j = rows.findIndex((r) => r.origin === "slot");
   rows = setFrom(rows, j, 8, key); // 08–12: 06–08 is now a gap
@@ -231,7 +230,7 @@ check("a slot moved into the middle of a filled row splits it in two; Add slot n
   const i = rows.findIndex((r) => r.origin === "slot");
   rows = setFrom(rows, i, 12, key); // 00–03 becomes 12–15, not a wrapping 12–03
   rows = setUntil(rows, rows.findIndex((r) => r.origin === "slot"), 14, key);
-  assert.deepEqual(hours(rows.filter((r) => r.origin === "default")), ["default:3-12:90/70", "default:15-24:90/70"]);
+  assert.deepEqual(hours(rows.filter((r) => r.origin === "default")), ["default:3-12:90", "default:15-24:90"]);
   // Hours 0–3, where the slot started, and 14:00, given back by the shrink, are gaps now.
   assert.deepEqual(gapStretches(rows), [{ from: 0, until: 3 }, { from: 14, until: 15 }]);
   assert.equal(addBlocked(rows), null);
@@ -290,15 +289,14 @@ check("comparisons list each rest-of-day stretch with its own rates", () => {
   const before = { windows: DEFAULT_WINDOWS };
   const after = { windows: rowsToWindows(fillFromDefault([slot(17, 20)], DEFAULT_WINDOWS, key)) };
   const rows = rateRows(before, after);
-  assert.ok(rows.some((r) => r.label === "17:00:00–19:59:59" && !r.before && r.after?.slab1 === 110));
-  assert.equal(splitVersion(after).base?.slab1, 90); // filled at Default's Default Rate throughout
+  assert.ok(rows.some((r) => r.label === "17:00:00–19:59:59" && !r.before && r.after?.rate === 110));
+  assert.equal(splitVersion(after).base?.rate, 90); // filled at Default's Default Rate throughout
 });
 
-check("soft warnings: slab 2 above slab 1, far from Default, same as Default", () => {
-  const w1 = rateWarnings([win("00:00:00", "23:59:59", 80, 95)], DEFAULT_WINDOWS);
-  assert.ok(w1.items.some((i) => i.kind === "slab_order" && i.time === "00:00:00–23:59:59"));
+check("soft warnings: far from Default, same as Default", () => {
+  assert.equal(rateWarnings([win("00:00:00", "23:59:59", 80, 95)], DEFAULT_WINDOWS).items.length, 0);
   const w2 = rateWarnings([win("00:00:00", "23:59:59", 400, 300)], DEFAULT_WINDOWS);
-  assert.ok(w2.items.some((i) => i.kind === "far_from_default" && /Default's 90 \/ 70|Default's 70 \/ 55/.test(i.title)));
+  assert.ok(w2.items.some((i) => i.kind === "far_from_default" && /Default's 90\b|Default's 70\b/.test(i.title)));
   assert.equal(rateWarnings(DEFAULT_WINDOWS, DEFAULT_WINDOWS).matchesDefault, true);
   assert.equal(rateWarnings(DEFAULT_WINDOWS, null).matchesDefault, false); // editing Default itself
 });
@@ -306,8 +304,8 @@ check("soft warnings: slab 2 above slab 1, far from Default, same as Default", (
 check("comparing two plans cuts the day at every start on either side and merges equal neighbours", () => {
   const up = [win("06:00:00", "21:59:59", 80, 65, true), win("22:00:00", "05:59:59", 60, 50)];
   const cbd = [win("06:00:00", "16:59:59", 100, 80, true), win("17:00:00", "21:59:59", 110, 90), win("22:00:00", "05:59:59", 70, 55)];
-  const rows = compareWindows(up, cbd).map((r) => `${r.start}-${r.end} ${r.before.slab1}/${r.before.slab2}>${r.after.slab1}/${r.after.slab2}`);
-  assert.deepEqual(rows, ["06:00:00-16:59:59 80/65>100/80", "17:00:00-21:59:59 80/65>110/90", "22:00:00-05:59:59 60/50>70/55"]);
+  const rows = compareWindows(up, cbd).map((r) => `${r.start}-${r.end} ${r.before.rate}>${r.after.rate}`);
+  assert.deepEqual(rows, ["06:00:00-16:59:59 80>100", "17:00:00-21:59:59 80>110", "22:00:00-05:59:59 60>70"]);
   assert.equal(compareWindows(up, up).length, 2);
 });
 

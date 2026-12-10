@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { toast } from "@/store/toast";
 import { NOTE_MAX, PLAN_GONE, plansFollowingDefault, usePricingStore, validatePlanName, type VersionInput } from "@/store/pricing-plans";
-import { ALL_STATION_IDS } from "@/lib/mock/pricing-plans";
+import { NETWORK_PRICING_PATH, cap, countUnits, usePricingNetwork } from "@/lib/pricing/network";
 import { COUNTRIES, COUNTRY_LIST, DEFAULT_COUNTRY, type CountryCode } from "@/lib/pricing/country";
-import { SLAB1_DAILY_KWH, defaultPlan, sortedVersions, stationsOnPlan, versionAt } from "@/lib/pricing/engine";
+import { defaultPlan, sortedVersions, stationsOnPlan, versionAt } from "@/lib/pricing/engine";
 import {
-  BASE_LABEL, MAX_WINDOWS, fmtRateWindow, fmtRateWindowHHmm, fmtSlabs, rateRows, rateWarnings, rowChanged, sameWindows,
+  BASE_LABEL, MAX_WINDOWS, fmtRateWindow, fmtRateWindowHHmm, rateText, rateRows, rateWarnings, rowChanged, sameWindows,
   splitVersion,
 } from "@/lib/pricing/windows";
 import {
@@ -56,27 +56,27 @@ const NEW_PLAN = "pp-new";
 /** The note counter turns amber from here, so the limit never comes as a surprise. */
 const NOTE_WARN = 450;
 
-const ROW_GRID = "grid grid-cols-[0.75rem_minmax(0,1.15fr)_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2";
+const ROW_GRID = "grid grid-cols-[0.75rem_minmax(0,1.15fr)_minmax(0,1.15fr)_minmax(0,1fr)_2rem] gap-2";
 
 /** A row's rates and times, and whether the rest is linked, for telling whether the form changed. */
 const snapshot = (name: string, rows: HourRow[], linked: boolean) =>
-  JSON.stringify([name.trim(), linked, rows.map((r) => [r.origin, r.from, r.until, r.slab1.trim(), r.slab2.trim()])]);
+  JSON.stringify([name.trim(), linked, rows.map((r) => [r.origin, r.from, r.until, r.rate.trim()])]);
 
 /**
  * Each row's colour, by the bars' rule (`bandColors`): grey for the Default
  * plan's row, otherwise its rates' shade among the plan's own rows, cheapest
- * lightest; linked hours aren't rows, so they're left out. A row without both
- * rates yet has none, so shades can shift as rates are typed.
+ * lightest; linked hours aren't rows, so they're left out. A row without a
+ * rate yet has none, so shades can shift as rates are typed.
  */
 function rowColors(rows: HourRow[], isDefaultPlan: boolean): Map<string, BandColor> {
-  const colors = bandColors(rows.map((r) => ({ slab1: typedRate(r.slab1), slab2: typedRate(r.slab2) })), isDefaultPlan);
+  const colors = bandColors(rows.map((r) => ({ rate: typedRate(r.rate) })), isDefaultPlan);
   return new Map(rows.map((r, i) => [r.key, colors[i]]));
 }
 
 /** The Default plan's one row: the Default Rate, all day, at its saved rates. */
 function defaultRow(windows: RateWindow[]): HourRow {
   const rate = splitVersion({ windows }).base ?? windows[0];
-  return { key: rowKey(), origin: "default", from: 0, until: 24, slab1: rate ? String(rate.slab1) : "", slab2: rate ? String(rate.slab2) : "" };
+  return { key: rowKey(), origin: "default", from: 0, until: 24, rate: rate ? String(rate.rate) : "" };
 }
 
 /** Stands in for the linked Default Rate's id on the bar, so its stretches highlight together with its row. */
@@ -88,8 +88,8 @@ const rowBands = (rows: HourRow[], colors: Map<string, BandColor>, linked: RateW
   ...linked.map((w) => ({ id: LINKED_ID, window: w, color: "base" as const })),
 ];
 
-/** "1 Rates ─ 2 Stations": where a new plan's two steps are. */
-function Steps({ step }: { step: "rates" | "stations" }) {
+/** "1 Rates ─ 2 Stations": where a new plan's two steps are. `units` names the second: "Stations" or "Chargers". */
+function Steps({ step, units }: { step: "rates" | "stations"; units: string }) {
   const dot = (on: boolean, done: boolean) =>
     cn(
       "flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold",
@@ -102,13 +102,13 @@ function Steps({ step }: { step: "rates" | "stations" }) {
       </li>
       <li aria-hidden className="h-px w-10 bg-slate-200" />
       <li className={cn("flex items-center gap-2", step === "stations" ? "font-semibold text-slate-800" : "text-slate-500")}>
-        <span className={dot(step === "stations", false)}>2</span> Stations
+        <span className={dot(step === "stations", false)}>2</span> {units}
       </li>
     </ol>
   );
 }
 
-/** A Slab 1 / Slab 2 input with its inline error, shown once the field was left or typed in. */
+/** A rate input with its inline error, shown once the field was left or typed in. */
 function RateInput({
   id,
   label,
@@ -187,6 +187,7 @@ export function PlanForm({
   const renamePlan = usePricingStore((s) => s.renamePlan);
   const actor = useActorName();
   const book = usePricingBook();
+  const net = usePricingNetwork();
   const [now] = useState(() => new Date().toISOString());
   const isPage = !plan;
 
@@ -218,12 +219,12 @@ export function PlanForm({
   /** Why Set own rate was refused, shown under the linked row. */
   const [linkedError, setLinkedError] = useState<string | null>(null);
   const [initial] = useState(() => snapshot(name, rows, linked));
-  /** Fields left at least once, "key:slab1" or "name"; their errors show from then on. */
+  /** Fields left at least once, "key:rate" or "name"; their errors show from then on. */
   const [touched, setTouched] = useState<Set<string>>(new Set());
   /** The row under the pointer or focus, shared by the rows and the bar. */
   const [highlight, setHighlight] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Set while the confirmation shows: how many stations the change reaches. */
+  /** Set while the confirmation shows: how many stations (or chargers) the change reaches. */
   const [confirming, setConfirming] = useState<{ stations: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -232,7 +233,7 @@ export function PlanForm({
   /** A new plan is set up in two steps: its rates, then (optionally) its stations. */
   const [step, setStep] = useState<"rates" | "stations">("rates");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const moves = summarizeMoves(book, Array.from(picked), NEW_PLAN, ALL_STATION_IDS, now);
+  const moves = summarizeMoves(book, Array.from(picked), NEW_PLAN, net.allIds, now);
 
   // Linked hours are saved as copies of the Default Rate, so every reader prices them as it does any window.
   const linkedRate = linked ? defaultRate : null;
@@ -246,8 +247,8 @@ export function PlanForm({
   const bandItems = rowBands(rows, colors, linkedHours);
 
   const nameError = validatePlanName(name, book.plans, plan?.id);
-  const missingRates = rows.some((r) => rateError(r.slab1, country.maxRate) || rateError(r.slab2, country.maxRate));
-  const badRates = rows.some((r) => [r.slab1, r.slab2].some((v) => v.trim() !== "" && rateError(v, country.maxRate)));
+  const missingRates = rows.some((r) => rateError(r.rate, country.maxRate));
+  const badRates = rows.some((r) => r.rate.trim() !== "" && rateError(r.rate, country.maxRate));
   const ratesChanged = !latest || !sameWindows(windows, latest.windows);
   const nameChanged = !!plan && name.trim() !== plan.name;
   // A note alone isn't a change: it describes one.
@@ -265,7 +266,7 @@ export function PlanForm({
         : badRates
           ? `Fix the rates marked in red: whole numbers from 1 to ${country.maxRate.toLocaleString()}.`
           : missingRates
-            ? "Enter both rates for every row."
+            ? "Enter a rate for every row."
             : plan && !ratesChanged && !nameChanged
               ? "No changes to save."
               : null;
@@ -280,8 +281,8 @@ export function PlanForm({
   }, [isPage, dirty, saving]);
 
   const touch = (id: string) => setTouched((t) => (t.has(id) ? t : new Set(t).add(id)));
-  const setRate = (key: string, field: "slab1" | "slab2", value: string) =>
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
+  const setRate = (key: string, value: string) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, rate: value } : r)));
 
   function addSlot() {
     const key = rowKey();
@@ -309,7 +310,7 @@ export function PlanForm({
     }
     // A new plan picks its stations next; an edit goes straight to confirming.
     if (!plan) return setStep("stations");
-    setConfirming({ stations: stationsOnPlan(book, plan.id, ALL_STATION_IDS, now).length });
+    setConfirming({ stations: stationsOnPlan(book, plan.id, net.allIds, now).length });
   }
 
   /** A store error goes back to the form, where it can be fixed; a deleted plan closes it. */
@@ -330,12 +331,12 @@ export function PlanForm({
     setSaving(true);
     if (editingDefault) {
       // Default's one row: new Default Rate rates, copied into every plan's linked hours too.
-      const res = changeDefaultRate({ slab1: windows[0].slab1, slab2: windows[0].slab2 }, actor, note);
+      const res = changeDefaultRate({ rate: windows[0].rate }, actor, note);
       if (!res.ok) return fail(res.error);
       const n = res.plans ?? 0;
       toast.success(
         "Default Rate updated",
-        `${fmtSlabs(windows[0])} applies to swaps from now${n > 0 ? `, on Default and ${n} plan${n === 1 ? "" : "s"} that use it` : ""}.`
+        `${country.currency} ${rateText(windows[0])} per kWh applies to ${net.sessions} from now${n > 0 ? `, on Default and ${n} plan${n === 1 ? "" : "s"} that use it` : ""}.`
       );
       return onDone();
     }
@@ -346,8 +347,8 @@ export function PlanForm({
       toast.success(
         "Plan created",
         n > 0
-          ? `${name.trim()} is live on ${n} station${n === 1 ? "" : "s"} from now.`
-          : `${name.trim()} is ready. Assign stations from its Stations tab to put it to use.`
+          ? `${name.trim()} is live on ${countUnits(net, n)} from now.`
+          : `${name.trim()} is ready. Assign ${net.units} from its ${cap(net.units)} tab to put it to use.`
       );
       return onDone(res.planId);
     }
@@ -358,7 +359,7 @@ export function PlanForm({
     }
     const res = addVersion(plan.id, version, actor, note);
     if (!res.ok) return fail(res.error);
-    toast.success("Rates updated", `${name.trim()}'s new rates apply to swaps from now.`);
+    toast.success("Rates updated", `${name.trim()}'s new rates apply to ${net.sessions} from now.`);
     onDone();
   }
 
@@ -367,26 +368,24 @@ export function PlanForm({
     onMouseLeave: () => setHighlight(null),
   });
 
-  const rateInputs = (r: HourRow, label: string) =>
-    (["slab1", "slab2"] as const).map((field) => (
-      <RateInput
-        key={field}
-        id={`${r.key}-${field}`}
-        label={`${field === "slab1" ? "Slab 1" : "Slab 2"} rate, ${label}`}
-        value={r[field]}
-        touched={touched.has(`${r.key}:${field}`)}
-        onChange={(v) => setRate(r.key, field, v)}
-        onBlur={() => touch(`${r.key}:${field}`)}
-        max={country.maxRate}
-      />
-    ));
+  const rateInputs = (r: HourRow, label: string) => (
+    <RateInput
+      id={`${r.key}-rate`}
+      label={`Rate, ${label}`}
+      value={r.rate}
+      touched={touched.has(`${r.key}:rate`)}
+      onChange={(v) => setRate(r.key, v)}
+      onBlur={() => touch(`${r.key}:rate`)}
+      max={country.maxRate}
+    />
+  );
 
   // Comparing with Default only makes sense in Default's currency.
   const warnings = confirming ? rateWarnings(windows, editingDefault || !sameAsDefault ? null : defaultWindows) : null;
-  const stationCount = (n: number) => `${n} station${n === 1 ? "" : "s"}`;
+  const stationCount = (n: number) => countUnits(net, n);
 
   // Default's editor says what its rate reaches beyond Default: the plans whose hours link to it.
-  const following = editingDefault ? plansFollowingDefault(book, now) : [];
+  const following = editingDefault ? plansFollowingDefault(book, now, net.allIds) : [];
   const followingNames = following.map((f) => f.plan.name);
   const defaultReach =
     following.length === 0
@@ -408,7 +407,7 @@ export function PlanForm({
           disabled={editingDefault}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => touch("name")}
-          placeholder="e.g. Nairobi CBD"
+          placeholder={net.namePlaceholder}
           aria-invalid={nameError && touched.has("name") ? true : undefined}
         />
         {nameError && touched.has("name") && <p className="mt-1 text-[11px] text-red-600">{nameError}</p>}
@@ -473,8 +472,7 @@ export function PlanForm({
             <span />
             <span className={labelCls}>From</span>
             <span className={labelCls}>Until</span>
-            <span className={labelCls}>Slab 1</span>
-            <span className={labelCls}>Slab 2</span>
+            <span className={labelCls}>Rate</span>
             <span />
           </div>
 
@@ -549,8 +547,8 @@ export function PlanForm({
                     {linkedHours.length > 0 ? linkedHours.map(fmtRateWindow).join(", ") : "No hours left: your slots fill the day"}
                   </p>
                 </div>
-                <div className="col-span-2 py-2">
-                  <p className="text-sm text-slate-700 tabular-nums">{fmtSlabs(linkedRate)}</p>
+                <div className="py-2">
+                  <p className="text-sm text-slate-700 tabular-nums">{rateText(linkedRate)}</p>
                   <p className="text-[11px] text-slate-400">Follows the Default plan</p>
                 </div>
                 <button
@@ -672,17 +670,6 @@ export function PlanForm({
         <p className="mt-1 text-[11px] text-slate-400">Shown in the plan&apos;s History.</p>
       </div>
 
-      <Callout variant="info" title="Note">
-        <p>
-          <span className="font-semibold">Slab 1</span> is the rate per kWh for a rider&apos;s first {SLAB1_DAILY_KWH} kWh each
-          day. The count resets at midnight (EAT).
-        </p>
-        <p>
-          <span className="font-semibold">Slab 2</span> is the rate for every kWh after that, the same day. It&apos;s usually the
-          same as slab 1 or cheaper.
-        </p>
-      </Callout>
-
       {error && <Callout variant="danger" role="alert">{error}</Callout>}
     </div>
   );
@@ -705,10 +692,10 @@ export function PlanForm({
   const stationsStep = (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-slate-700">Which stations should use {name.trim()}?</h3>
+        <h3 className="text-sm font-semibold text-slate-700">Which {net.units} should use {name.trim()}?</h3>
         <p className="mt-0.5 text-xs text-slate-500">
-          Optional. A station can be on one plan at a time, so picking one here moves it off its current plan. You can also
-          assign stations later from the plan&apos;s Stations tab.
+          Optional. A {net.unit} can be on one plan at a time, so picking one here moves it off its current plan. You can also
+          assign {net.units} later from the plan&apos;s {cap(net.units)} tab.
         </p>
       </div>
       <StationPicker targetPlanId={NEW_PLAN} selected={picked} onChange={setPicked} now={now} country={countryCode} />
@@ -723,7 +710,7 @@ export function PlanForm({
     if (!confirming || !editingDefault || !plan || !latest) return null;
     const before = splitVersion(latest).base ?? latest.windows[0];
     const groups = [
-      { id: plan.id, name: plan.name, hours: "all day", stationIds: stationsOnPlan(book, plan.id, ALL_STATION_IDS, now) },
+      { id: plan.id, name: plan.name, hours: "all day", stationIds: stationsOnPlan(book, plan.id, net.allIds, now) },
       ...following.map((f) => ({
         id: f.plan.id, name: f.plan.name, hours: f.linked.map(fmtRateWindowHHmm).join(", "), stationIds: f.stationIds,
       })),
@@ -733,11 +720,11 @@ export function PlanForm({
       <div className="space-y-4">
         <p className="text-sm text-slate-700">
           <span className="font-semibold">{BASE_LABEL}</span>{" "}
-          <span className="tabular-nums">{fmtSlabs(before)} → {fmtSlabs(windows[0])}</span>. Applies to swaps from now. Past swaps keep
+          <span className="tabular-nums">{rateText(before)} → {rateText(windows[0])}</span> {country.currency} per kWh. Applies to {net.sessions} from now. Past {net.sessions} keep
           their prices.
         </p>
         <div>
-          <p className="text-[11px] font-medium text-slate-500">Stations affected</p>
+          <p className="text-[11px] font-medium text-slate-500">{cap(net.units)} affected</p>
           <ul className="mt-1 space-y-1 text-sm text-slate-700 tabular-nums">
             {groups.map((g) => (
               <li key={g.id}>
@@ -787,14 +774,14 @@ export function PlanForm({
             <ConfirmBar label="New" items={bandItems} currency={country.currency} />
             {/* A rate change alone doesn't show on the bars, so spell out what changes. */}
             <div>
-              <p className="text-[11px] font-medium text-slate-500">Changes (slab 1 / slab 2)</p>
+              <p className="text-[11px] font-medium text-slate-500">Changes ({country.currency} per kWh)</p>
               <ul className="mt-1 space-y-0.5 text-xs text-slate-700 tabular-nums">
                 {rateRows(latest, version)
                   .filter(rowChanged)
                   .map((r) => (
                     <li key={r.label}>
                       <span className="text-slate-500">{r.label}:</span>{" "}
-                      {!r.before ? `added at ${fmtSlabs(r.after!)}` : !r.after ? "removed" : `${fmtSlabs(r.before)} → ${fmtSlabs(r.after)}`}
+                      {!r.before ? `added at ${rateText(r.after!)}` : !r.after ? "removed" : `${rateText(r.before)} → ${rateText(r.after)}`}
                     </li>
                   ))}
               </ul>
@@ -817,7 +804,7 @@ export function PlanForm({
           </ul>
         )}
         {warnings?.matchesDefault && (
-          <Callout variant="warning">Same rates as Default at every hour, so this plan changes nothing for riders.</Callout>
+          <Callout variant="warning">Same rates as Default at every hour, so this plan changes nothing for customers.</Callout>
         )}
 
         {note.trim() && (
@@ -829,30 +816,30 @@ export function PlanForm({
 
         {!plan ? (
           moves.moves.length === 0 ? (
-            <Callout variant="warning">No stations yet. This plan won&apos;t price any swaps until you assign some.</Callout>
+            <Callout variant="warning">No {net.units} yet. This plan won&apos;t price any {net.sessions} until you assign some.</Callout>
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-slate-700">
                 <span className="font-semibold">{stationCount(moves.moves.length)}</span> {moves.moves.length === 1 ? "moves" : "move"} to this plan.
               </p>
               {moves.emptied.length > 0 && (
-                <Callout variant="warning">{moves.emptied.map((p) => p.name).join(", ")} will have no stations left.</Callout>
+                <Callout variant="warning">{moves.emptied.map((p) => p.name).join(", ")} will have no {net.units} left.</Callout>
               )}
             </div>
           )
         ) : (
           <p className="text-sm text-slate-700">
             {editingDefault ? (
-              <>Prices <span className="font-semibold">every station not on another plan ({confirming.stations})</span></>
+              <>Prices <span className="font-semibold">every {net.unit} not on another plan ({confirming.stations})</span></>
             ) : (
               <>
                 Affects <span className="font-semibold">{stationCount(confirming.stations)}</span>
-                {confirming.stations === 0 && <span className="text-slate-500">. Assign stations from the plan&apos;s Stations tab.</span>}
+                {confirming.stations === 0 && <span className="text-slate-500">. Assign {net.units} from the plan&apos;s {cap(net.units)} tab.</span>}
               </>
             )}
           </p>
         )}
-        <p className="text-xs text-slate-500">New rates apply to swaps from now. Earlier swaps, and swaps in progress, keep their rates.</p>
+        <p className="text-xs text-slate-500">New rates apply to {net.sessions} from now. Earlier {net.sessions}, and {net.sessions} in progress, keep their rates.</p>
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={() => setConfirming(null)} disabled={saving}>Back</Button>
           <Button variant="teal" onClick={handleConfirm} loading={saving}>{plan ? "Confirm" : "Create plan"}</Button>
@@ -914,7 +901,7 @@ export function PlanForm({
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="flex items-center gap-3">
             <Link
-              href="/swap-station-pricing"
+              href={NETWORK_PRICING_PATH}
               onClick={(e) => {
                 if (dirty) {
                   e.preventDefault();
@@ -922,18 +909,18 @@ export function PlanForm({
                 }
               }}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              aria-label="Back to Swap Station Pricing"
+              aria-label="Back to Network Pricing"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <h2 className="font-semibold text-slate-800">New pricing plan</h2>
+            <h2 className="font-semibold text-slate-800">New pricing plan for {net.label.toLowerCase()}</h2>
           </div>
-          <Steps step={step} />
+          <Steps step={step} units={cap(net.units)} />
           <div className="ml-auto flex items-center gap-2">
             {step === "rates" ? (
               <>
                 <Button variant="secondary" onClick={requestClose}>Cancel</Button>
-                <Button variant="teal" onClick={handleSave} disabled={!canSave}>Next: stations</Button>
+                <Button variant="teal" onClick={handleSave} disabled={!canSave}>Next: {net.units}</Button>
               </>
             ) : (
               <>

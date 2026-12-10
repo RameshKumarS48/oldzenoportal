@@ -209,9 +209,9 @@ const HEADERS = ["Alert ID", "Battery serial", "IMEI", "Swap station", "Detected
 export function OrphanBatteryTable() {
   const user = useAuthStore((s) => s.user);
   const access = useAccess();
-  const canWrite = access.canWrite("swap_info");
+  const canWrite = access.canWrite("orphan_battery");
   // Battery Tracking is its own feature: no link for someone who can't open it.
-  const canOpenBattery = access.canView("vehicle");
+  const canOpenBattery = access.canView("battery_tracking");
   const data = useOrphanAlerts();
   const save = useOrphanBatteriesStore((s) => s.save);
   // Zeno Charging Network is its own feature too. Each BS code maps to that station's entry there.

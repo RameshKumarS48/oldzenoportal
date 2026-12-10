@@ -2,9 +2,10 @@
  * Custom Pricing: time-of-day swap pricing, configured as plans.
  *
  * A plan's rates are a list of time windows that cover the whole day, each
- * with a slab 1 rate (a rider's first 3 kWh each day) and a slab 2 rate
- * (everything after). Rates are KES per kWh and every clock time is EAT
- * (UTC+3), Kenya's only zone. See `windows.ts` for the rules.
+ * with one rate per kWh (there are no slabs). Rates are in the plan's
+ * currency and every clock time is EAT (UTC+3). See `windows.ts` for the
+ * rules. Swap stations and fast chargers each have their own set of plans
+ * (`network.ts`), built from these same types.
  *
  * Nothing here is edited in place. A rate change is a new `PlanVersion` and a
  * station move is a new `StationAssignment`, each with its own `effectiveFrom`,
@@ -23,10 +24,8 @@ export type RateSlot = "standard" | "custom_window";
 export interface RateWindow {
   start: string;
   end: string;
-  /** KES/kWh for a rider's first 3 kWh each day. */
-  slab1: number;
-  /** KES/kWh for everything after. */
-  slab2: number;
+  /** The price per kWh, in the plan's currency. */
+  rate: number;
   /**
    * True for the hours no custom window claims, which take the plan's
    * rest-of-day rates. Unset only on data saved before it existed; see
@@ -35,7 +34,7 @@ export interface RateWindow {
   isBase?: boolean;
   /**
    * Hours that follow the Default plan's Default Rate ("Fill with Default
-   * Rate"). They hold a copy of its slab rates, so every reader prices them
+   * Rate"). They hold a copy of its rate, so every reader prices them
    * like any window; changing the Default Rate saves a new version of each
    * plan with linked hours, with the copies updated. Always `isBase` too.
    */
@@ -49,11 +48,10 @@ export interface PlanVersion {
   /** Cover every second of the day exactly once. What every pricing screen and billing read. */
   windows: RateWindow[];
   /**
-   * The rest-of-day rates. Kept here as well as on the `isBase` windows, so
+   * The rest-of-day rate. Kept here as well as on the `isBase` windows, so
    * they survive when custom windows fill the whole day and no base window is left.
    */
-  baseSlab1?: number;
-  baseSlab2?: number;
+  baseRate?: number;
   /** @deprecated Legacy: billing reads it only for versions without `windows`. */
   standardRate: number;
   /** @deprecated Legacy: "HH:mm", exclusive end, may wrap past midnight. */

@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { ALL_STATION_IDS, PRICING_STATIONS, SEED_ASSIGNMENTS, SEED_CHANGES, SEED_PLANS, SEED_REVISION } from "@/lib/mock/pricing-plans";
+import { SEED_ASSIGNMENTS, SEED_CHANGES, SEED_PLANS, SEED_REVISION } from "@/lib/mock/pricing-plans";
+import { FC_SEED_ASSIGNMENTS, FC_SEED_CHANGES, FC_SEED_PLANS, FC_SEED_REVISION } from "@/lib/mock/fc-pricing-plans";
+import { NETWORKS, countUnits, usePricingNetwork, type NetworkKey, type PricingNetwork } from "@/lib/pricing/network";
 import { COUNTRIES, countryOf, type CountryCode } from "@/lib/pricing/country";
 import { sortedVersions, stationsOnPlan, versionAt } from "@/lib/pricing/engine";
 import { summarizeMoves } from "@/lib/pricing/moves";
@@ -43,8 +45,6 @@ export function validateVersion(v: VersionInput, maxRate?: number): string | nul
   return validateWindows(v.windows, maxRate);
 }
 
-const STATION_COUNTRY = new Map(PRICING_STATIONS.map((s) => [s.id, s.country]));
-
 export const NAME_MIN = 2;
 export const NAME_MAX = 60;
 
@@ -84,11 +84,13 @@ function toVersion(v: VersionInput, by: string, at: string): PlanVersion {
 }
 
 /**
- * The assignments and change-log entries for moving `stationIds` onto
- * `planId` (null for Default) at `at`, read against `book`. Stations already
+ * The assignments and change-log entries for moving `stationIds` (stations,
+ * or chargers on the fast-charging network) onto `planId` (null for Default)
+ * at `at`, read against `book`. Stations already
  * there are skipped, so nothing is logged for a move that changes nothing.
  */
 function planMoves(
+  net: PricingNetwork,
   book: PricingBook,
   planId: string | null,
   planName: string,
@@ -97,15 +99,15 @@ function planMoves(
   at: string,
   reason: MoveReason
 ): { error?: string; rows: StationAssignment[]; logs: Omit<PlanChange, "id">[] } {
-  const summary = summarizeMoves(book, stationIds, planId, ALL_STATION_IDS, at);
+  const summary = summarizeMoves(book, stationIds, planId, net.allIds, at);
   if (summary.unknown.length > 0) {
-    return { error: `Unknown station${summary.unknown.length === 1 ? "" : "s"}: ${summary.unknown.join(", ")}.`, rows: [], logs: [] };
+    return { error: `Unknown ${summary.unknown.length === 1 ? net.unit : net.units}: ${summary.unknown.join(", ")}.`, rows: [], logs: [] };
   }
   // A station can only be on a plan in its own country (Default is Kenya's).
   const target = countryOf((planId && book.plans.find((p) => p.id === planId)) || {});
-  const abroad = summary.moves.filter((m) => (STATION_COUNTRY.get(m.id) ?? "KE") !== target.code);
+  const abroad = summary.moves.filter((m) => (net.byId.get(m.id)?.country ?? "KE") !== target.code);
   if (abroad.length > 0) {
-    return { error: `${abroad.length === 1 ? "That station isn't" : "Those stations aren't"} in ${target.name}.`, rows: [], logs: [] };
+    return { error: `${abroad.length === 1 ? `That ${net.unit} isn't` : `Those ${net.units} aren't`} in ${target.name}.`, rows: [], logs: [] };
   }
   const ids = summary.moves.map((m) => m.id);
   const rows: StationAssignment[] = ids.map((stationId) => ({
@@ -115,7 +117,7 @@ function planMoves(
   if (planId && ids.length > 0) {
     logs.push({
       planId, by, at, effectiveFrom: at, kind: "stations_assigned",
-      summary: `Moved ${ids.length} station${ids.length === 1 ? "" : "s"} here`,
+      summary: `Moved ${countUnits(net, ids.length)} here`,
     });
   }
   const leaving = new Map<string, string[]>();
@@ -123,7 +125,7 @@ function planMoves(
   leaving.forEach((moved, fromId) => {
     logs.push({
       planId: fromId, by, at, effectiveFrom: at, kind: "stations_unassigned",
-      summary: `${moved.length} station${moved.length === 1 ? "" : "s"} moved to ${planName}`,
+      summary: `${countUnits(net, moved.length)} moved to ${planName}`,
     });
   });
   return { rows, logs };
@@ -131,7 +133,7 @@ function planMoves(
 
 /** The Default plan's window: one rate for the whole day. */
 export const defaultWindows = (rates: BaseRates): RateWindow[] => [
-  { start: "00:00:00", end: "23:59:59", slab1: rates.slab1, slab2: rates.slab2, isBase: true },
+  { start: "00:00:00", end: "23:59:59", rate: rates.rate, isBase: true },
 ];
 
 /** A plan that follows the Default Rate: its linked hours and the stations on it, at `at`. */
@@ -143,19 +145,19 @@ export interface FollowingPlan {
 }
 
 /** Every plan (not Default, not deleted) whose rates in force at `at` have hours linked to the Default Rate. */
-export function plansFollowingDefault(book: PricingBook, at: string): FollowingPlan[] {
+export function plansFollowingDefault(book: PricingBook, at: string, allIds: string[]): FollowingPlan[] {
   return book.plans
     .filter((p) => !p.isDefault && !p.archived)
     .map((plan) => {
       const version = versionAt(plan, at) ?? sortedVersions(plan)[0];
-      return { plan, version, linked: version.windows.filter((w) => w.linkedToDefault), stationIds: stationsOnPlan(book, plan.id, ALL_STATION_IDS, at) };
+      return { plan, version, linked: version.windows.filter((w) => w.linkedToDefault), stationIds: stationsOnPlan(book, plan.id, allIds, at) };
     })
     .filter((f) => f.linked.length > 0)
     .sort((a, b) => a.plan.name.localeCompare(b.plan.name));
 }
 
-/** "90/70", as the change log writes rates. */
-const slabs = (r: BaseRates) => `${r.slab1}/${r.slab2}`;
+/** "90", as the change log writes a rate. */
+const slabs = (r: BaseRates) => String(r.rate);
 
 /** The most a create or edit note can hold. */
 export const NOTE_MAX = 500;
@@ -163,7 +165,7 @@ export const NOTE_MAX = 500;
 /** A note as stored: trimmed, capped, and left out when empty. */
 const cleanNote = (note?: string) => note?.trim().slice(0, NOTE_MAX) || undefined;
 
-interface PricingState extends PricingBook {
+export interface PricingState extends PricingBook {
   changes: PlanChange[];
   /** Create a plan, and move `stationIds` onto it, in one update: all or nothing. */
   createPlan: (
@@ -186,7 +188,17 @@ interface PricingState extends PricingBook {
   resetToSeed: () => void;
 }
 
-export const usePricingStore = create<PricingState>()(
+/** What sets one network's store apart: its assets and wording, its seed, and where it's saved. */
+interface StoreConfig {
+  net: PricingNetwork;
+  storageName: string;
+  /** The seed's revision: anything saved under another is reset to the seed. */
+  version: number;
+  seed: { plans: PricingPlan[]; assignments: StationAssignment[]; changes: PlanChange[] };
+}
+
+const makePricingStore = ({ net, storageName, version: seedVersion, seed }: StoreConfig) =>
+  create<PricingState>()(
   persist(
     (set, get) => {
       // Changes apply when they're made, so a new entry's effective time is its own.
@@ -194,9 +206,7 @@ export const usePricingStore = create<PricingState>()(
         set((s) => ({ changes: [{ ...entry, id: uid("pc"), at, effectiveFrom: at }, ...s.changes] }));
 
       return {
-        plans: SEED_PLANS,
-        assignments: SEED_ASSIGNMENTS,
-        changes: SEED_CHANGES,
+        ...seed,
 
         createPlan: ({ name, version, stationIds = [], note, country = "KE" }, by) => {
           const trimmed = name.trim();
@@ -218,7 +228,7 @@ export const usePricingStore = create<PricingState>()(
           };
           // Read the moves against the book with the new plan in it.
           const book = get();
-          const moved = planMoves({ plans: [...book.plans, plan], assignments: book.assignments }, planId, trimmed, stationIds, by, now, "plan_created");
+          const moved = planMoves(net, { plans: [...book.plans, plan], assignments: book.assignments }, planId, trimmed, stationIds, by, now, "plan_created");
           if (moved.error) return { ok: false, error: moved.error };
           const created: PlanChange = { planId, by, at: now, effectiveFrom: now, kind: "created", summary: `Created plan: ${versionSummary(version)}`, note: cleanNote(note), id: uid("pc") };
           set((s) => ({
@@ -260,7 +270,7 @@ export const usePricingStore = create<PricingState>()(
 
           const now = new Date().toISOString();
           const prev = versionAt(fallback, now) ?? sortedVersions(fallback)[0];
-          const following = plansFollowingDefault(book, now);
+          const following = plansFollowingDefault(book, now, net.allIds);
           // Each plan's linked hours hold a copy of the rate, so they get new copies in a version of their own.
           const updated = new Map(
             following.map((f) => [
@@ -308,14 +318,14 @@ export const usePricingStore = create<PricingState>()(
         },
 
         assignStations: (planId, stationIds, by) => {
-          if (stationIds.length === 0) return { ok: false, error: "Select at least one station." };
+          if (stationIds.length === 0) return { ok: false, error: `Select at least one ${net.unit}.` };
           const book = get();
           const target = planId ? book.plans.find((p) => p.id === planId && !p.archived) : null;
           if (planId && !target) return { ok: false, error: PLAN_GONE };
           const at = new Date().toISOString();
-          const moved = planMoves(book, planId, target?.name ?? "Default", stationIds, by, at, planId ? "assigned" : "removed");
+          const moved = planMoves(net, book, planId, target?.name ?? "Default", stationIds, by, at, planId ? "assigned" : "removed");
           if (moved.error) return { ok: false, error: moved.error };
-          if (moved.rows.length === 0) return { ok: false, error: `Those stations are already on ${target?.name ?? "Default"}.` };
+          if (moved.rows.length === 0) return { ok: false, error: `Those ${net.units} are already on ${target?.name ?? "Default"}.` };
           set((s) => ({
             assignments: [...s.assignments, ...moved.rows],
             changes: [...moved.logs.map((l) => ({ ...l, id: uid("pc") })).reverse(), ...s.changes],
@@ -331,7 +341,7 @@ export const usePricingStore = create<PricingState>()(
 
           // The plan stays in the data, so swaps already priced on it still resolve.
           const now = new Date().toISOString();
-          const ids = stationsOnPlan(book, planId, ALL_STATION_IDS, now);
+          const ids = stationsOnPlan(book, planId, net.allIds, now);
           const rows: StationAssignment[] = ids.map((stationId) => ({
             id: uid("sa"), stationId, planId: null, effectiveFrom: now, assignedBy: by, assignedAt: now, reason: "plan_deleted" as const,
           }));
@@ -342,18 +352,18 @@ export const usePricingStore = create<PricingState>()(
           if (ids.length > 0) {
             log({
               planId, by, kind: "stations_unassigned",
-              summary: `${ids.length} station${ids.length === 1 ? "" : "s"} moved to Default`,
+              summary: `${countUnits(net, ids.length)} moved to Default`,
             }, now);
           }
           log({ planId, by, kind: "deleted", summary: "" }, now);
           return { ok: true, moved: ids.length };
         },
 
-        resetToSeed: () => set({ plans: SEED_PLANS, assignments: SEED_ASSIGNMENTS, changes: SEED_CHANGES }),
+        resetToSeed: () => set({ ...seed }),
       };
     },
     {
-      name: "zeno-pricing-plans",
+      name: storageName,
       // 2: versions carry `windows`. 3: nothing is scheduled. 4–5: history time format.
       // 6: rest-of-day rates and `isBase` windows. 7: archived plans.
       // 8: rest-of-day hours copied from Default can carry different rates.
@@ -364,9 +374,40 @@ export const usePricingStore = create<PricingState>()(
       // 12: Default is one rate all day; other plans' hours can link to it.
       // 13: the same, for browsers that saved 12 with the old seed. From here the
       // version is SEED_REVISION in the mock file, bumped together with the seed.
-      version: SEED_REVISION,
+      // 14: one rate per window, no slabs.
+      version: seedVersion,
       partialize: (s) => ({ plans: s.plans, assignments: s.assignments, changes: s.changes }),
-      migrate: () => ({ plans: SEED_PLANS, assignments: SEED_ASSIGNMENTS, changes: SEED_CHANGES }),
+      migrate: () => ({ ...seed }),
     }
   )
 );
+
+/** Swap stations' plans: what Swap Transactions prices with. */
+export const useSwapPricingStore = makePricingStore({
+  net: NETWORKS.swap,
+  storageName: "zeno-pricing-plans",
+  version: SEED_REVISION,
+  seed: { plans: SEED_PLANS, assignments: SEED_ASSIGNMENTS, changes: SEED_CHANGES },
+});
+
+/** Fast chargers' plans: the same rules over a separate set of plans. */
+export const useFcPricingStore = makePricingStore({
+  net: NETWORKS["fast-charging"],
+  storageName: "zeno-fc-pricing-plans",
+  version: FC_SEED_REVISION,
+  seed: { plans: FC_SEED_PLANS, assignments: FC_SEED_ASSIGNMENTS, changes: FC_SEED_CHANGES },
+});
+
+const STORES: Record<NetworkKey, typeof useSwapPricingStore> = {
+  swap: useSwapPricingStore,
+  "fast-charging": useFcPricingStore,
+};
+
+/**
+ * The pricing store of the network this screen is showing (`usePricingNetwork`):
+ * swap stations unless the page says fast charging. Both stores are the same
+ * shape, so the pricing components never need to know which they have.
+ */
+export function usePricingStore<T>(selector: (s: PricingState) => T): T {
+  return STORES[usePricingNetwork().key](selector);
+}

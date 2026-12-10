@@ -4,9 +4,9 @@
  * partner admin protection, the last Super Admin and self-lockout.
  * Run: npx tsx scripts/check-rbac-rules.ts  (exits 1 on any failure)
  */
-import type { AppUser } from "../src/lib/mock/users";
+import { SEED_USERS, type AppUser } from "../src/lib/mock/users";
 import {
-  VIEWER_READ_ONLY, ALL_PERMISSIONS, checkPermissions, effectivePermissions, grantable, isCustom, levelIn, normalise, roleDefaults, type Permission,
+  VIEWER_READ_ONLY, ALL_PERMISSIONS, ACCESS_MODULES, ROLES, ROUTE_MODULES, landingFor, moduleForPath, checkPermissions, effectivePermissions, grantable, isCustom, levelIn, normalise, roleDefaults, type Permission,
 } from "../src/lib/access-model";
 import { outranks, canSee, checkDelete, checkEdit, checkInvite, checkRoleTenant, primaryOf, visibleTo, type Ctx } from "../src/lib/users/rules";
 
@@ -16,7 +16,9 @@ const check = (name: string, ok: boolean) => { if (!ok) failures.push(name); };
 const u = (id: string, over: Partial<AppUser>): AppUser => ({ id, name: `User ${id}`, email: `${id}@x.com`, role: "zeno_admin", status: "active", createdAt: "2026-01-01", partnerId: "zeno", ...over });
 const sa = u("sa", { role: "zeno_super_admin" });
 const sa2 = u("sa2", { role: "zeno_super_admin" });
-const iu = u("iu", {});
+// An Internal User without User Management (it is in the defaults now), for the grant-ceiling checks.
+const iu = u("iu", { permissions: roleDefaults("zeno_admin").filter((p) => !p.startsWith("user_management")) });
+const iuDefault = u("iud", {});
 const iuUM = u("ium", { permissions: [...roleDefaults("zeno_admin"), "user_management_rw"] as Permission[] });
 const iv = u("iv", { role: "zeno_support" });
 const pricingOnly = u("po", { permissions: ["pricing_rw"] });
@@ -24,21 +26,51 @@ const watuAdmin = u("wa", { role: "partner_super_admin", partnerId: "watu", emai
 const watuAdmin2 = u("wa2", { role: "partner_super_admin", partnerId: "watu" });
 const watuViewer = u("wv", { role: "partner_user", partnerId: "watu" });
 const gwViewer = u("gv", { role: "partner_user", partnerId: "gw" });
-const users = [sa, sa2, iu, iuUM, iv, pricingOnly, watuAdmin, watuAdmin2, watuViewer, gwViewer];
+const users = [sa, sa2, iu, iuDefault, iuUM, iv, pricingOnly, watuAdmin, watuAdmin2, watuViewer, gwViewer];
 const partners = [{ id: "watu", name: "Watu Credit", adminEmail: "James@Watu.co.ke" }, { id: "gw", name: "Greenwheels", adminEmail: "esther@gw.co.ke" }];
 const ctx: Ctx = { users, partners };
 
 // ── Defaults and effective permissions ──
 check("super admin has everything", effectivePermissions(sa).length === ALL_PERMISSIONS.length);
 check("super admin ignores a stored list", effectivePermissions({ role: "zeno_super_admin", permissions: [] }).length === ALL_PERMISSIONS.length);
-check("internal user defaults: no user management", levelIn(effectivePermissions(iu), "user_management") === "none");
+check("internal user without user management", levelIn(effectivePermissions(iu), "user_management") === "none");
 check("internal viewer defaults are read-only", effectivePermissions(iv).every((p) => p.endsWith("_ro")));
 check("partner admin defaults include user management write", levelIn(effectivePermissions(watuAdmin), "user_management") === "read_write");
-check("partner viewer: vehicle read + pricing read", effectivePermissions(watuViewer).join() === "vehicle_ro,pricing_ro");
+check("partner viewer: vehicle read only", effectivePermissions(watuViewer).join() === "vehicle_ro");
 check("own list replaces role defaults", effectivePermissions(pricingOnly).join() === "pricing_ro,pricing_rw");
 check("write implies read", normalise(["pricing_rw"]).includes("pricing_ro"));
 check("partner can never hold non-partner features", !effectivePermissions({ role: "partner_user", permissions: ["swap_info_ro"] }).includes("swap_info_ro"));
-check("custom detected", isCustom(pricingOnly) && !isCustom(iu) && !isCustom({ role: "zeno_admin", permissions: roleDefaults("zeno_admin") }));
+// ── The revamped defaults, page by page ──
+const lv = (who: AppUser, m: Parameters<typeof levelIn>[1]) => levelIn(effectivePermissions(who), m);
+const expectLevels = (name: string, who: AppUser, want: Record<string, string>) => {
+  for (const m of ACCESS_MODULES) check(`${name}: ${m} is ${want[m] ?? "none"}`, lv(who, m) === (want[m] ?? "none"));
+};
+check("every page has its own permission", ACCESS_MODULES.length === 13 && new Set(ROUTE_MODULES.map((r) => r.module)).size === ROUTE_MODULES.length);
+check("battery tracking is its own permission", moduleForPath("/battery-tracking/ABC") === "battery_tracking");
+check("swap audit is its own permission", moduleForPath("/swap-audit") === "swap_audit");
+check("orphan battery is its own permission", moduleForPath("/orphan-batteries") === "orphan_battery");
+expectLevels("super admin", sa, Object.fromEntries(ACCESS_MODULES.map((m) => [m, "read_write"])));
+expectLevels("internal user", iuDefault, {
+  dashboards: "read_only", vehicle: "read_write", battery_tracking: "read_write", swap_info: "read_only", swap_audit: "read_write",
+  orphan_battery: "read_only", wallet_info: "read_only", charging: "read_only", pricing: "read_only", partners: "read_only", user_management: "read_write",
+});
+expectLevels("internal viewer", iv, {
+  dashboards: "read_only", vehicle: "read_only", battery_tracking: "read_only", swap_info: "read_only", wallet_info: "read_only", charging: "read_only", partners: "read_only",
+});
+expectLevels("partner admin", watuAdmin, { vehicle: "read_write", user_management: "read_write" });
+expectLevels("partner viewer", watuViewer, { vehicle: "read_only" });
+check("there is no Swap Billing Admin role", ROLES.length === 5 && !ROLES.some((r) => /billing/i.test(r.name)));
+check("internal users land on Dashboards", landingFor(iuDefault)?.path === "/dashboards");
+check("partner users land on Vehicle Tracking", landingFor(watuViewer)?.path === "/vehicle-tracking");
+// Network Pricing write is per person: the two seeded pricing writers.
+const writers = SEED_USERS.filter((x) => x.role !== "zeno_super_admin" && levelIn(effectivePermissions(x), "pricing") === "read_write");
+check("only Jorn and Alastair write pricing", writers.map((x) => x.email).sort().join() === "alastair@zeno.earth,jorn@zeno.earth");
+check("pricing writers are active Internal Users with the defaults plus pricing write", writers.every((x) => x.role === "zeno_admin" && x.status === "active"
+  && effectivePermissions(x).filter((p) => p !== "pricing_rw").join() === roleDefaults("zeno_admin").join()));
+check("nobody else in the sample has a hand-set list", SEED_USERS.filter((x) => x.permissions).length === 2);
+check("internal user can't grant pricing write", !!checkPermissions([...roleDefaults("zeno_admin"), "pricing_rw"], roleDefaults("zeno_admin"), iuDefault, "zeno_admin"));
+check("a pricing writer can't make a Super Admin", !!checkInvite(u("jorn", { permissions: writers[0]?.permissions }), { email: "n2@x.com", name: "New Two", role: "zeno_super_admin", partnerId: "zeno", permissions: ["vehicle_ro"] }, { ...ctx, invites: [] }));
+check("custom detected", isCustom(pricingOnly) && isCustom(iu) && !isCustom(iuDefault) && !isCustom({ role: "zeno_admin", permissions: roleDefaults("zeno_admin") }));
 
 // ── Granting ──
 check("super admin can grant pricing write to an internal user", !checkPermissions(["pricing_rw"], [], sa, "zeno_admin"));
@@ -47,10 +79,10 @@ check("can't grant what you don't hold", checkPermissions(["user_management_rw"]
 check("pricing-only user can't grant dashboards", !!checkPermissions(["dashboards_ro"], [], pricingOnly, "zeno_admin"));
 check("rows you can't touch keep their value", !checkPermissions(["pricing_rw", "partners_rw"], ["partners_ro", "partners_rw"], pricingOnly, "zeno_admin"));
 check("can't remove what you can't grant", !!checkPermissions(["pricing_rw"], ["pricing_ro", "pricing_rw", "partners_ro"], pricingOnly, "zeno_admin"));
-check("partner features only for partners", checkPermissions(["swap_info_ro"], [], sa, "partner_user") === "Partner users can't have Swap Transactions, Audit & Orphan Battery Read.");
+check("partner features only for partners", checkPermissions(["swap_info_ro"], [], sa, "partner_user") === "Partner users can't have Swap Transactions Read.");
 check("partner admin grants vehicle read to a viewer", !checkPermissions(["vehicle_ro"], [], watuAdmin, "partner_user"));
 check("partner admin can't grant pricing write", !!checkPermissions(["pricing_rw"], [], watuAdmin, "partner_user"));
-check("grantable for partner targets is partner-only", [...grantable(sa, "partner_user")].every((p) => ["vehicle_ro", "vehicle_rw", "pricing_ro", "user_management_ro", "user_management_rw"].includes(p)));
+check("grantable for partner targets is partner-only", [...grantable(sa, "partner_user")].every((p) => ["vehicle_ro", "vehicle_rw", "user_management_ro", "user_management_rw"].includes(p)));
 
 // ── Isolation ──
 check("partner admin sees own org only", visibleTo(watuAdmin, users).every((x) => x.partnerId === "watu") && visibleTo(watuAdmin, users).length === 3);
@@ -82,7 +114,7 @@ check("after main contact changes, old admin is deletable", !checkDelete(sa, wat
 // ── Self and last Super Admin ──
 check("can't delete yourself", checkDelete(iuUM, iuUM, ctx) === "You can't delete your own account.");
 check("can't deactivate yourself", checkEdit(iuUM, iuUM, { status: "inactive" }, ctx) === "Ask another admin to change your own access.");
-check("can't remove your own user management", checkEdit(iuUM, iuUM, { permissions: roleDefaults("zeno_admin") }, ctx) === "Ask another admin to change your own access.");
+check("can't remove your own user management", checkEdit(iuUM, iuUM, { permissions: roleDefaults("zeno_admin").filter((p) => !p.startsWith("user_management")) }, ctx) === "Ask another admin to change your own access.");
 const lone: Ctx = { users: [sa, iu], partners };
 check("last super admin can't be deleted", checkDelete(u("x", { role: "zeno_super_admin" }), sa, { users: [sa, u("x", { role: "zeno_super_admin", status: "inactive" })], partners }) === "There has to be at least one active Super Admin.");
 check("last super admin can't be downgraded", checkEdit(u("y", { role: "zeno_super_admin", status: "inactive" }), sa, { role: "zeno_admin" }, lone) === "There has to be at least one active Super Admin.");

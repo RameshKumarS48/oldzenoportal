@@ -7,8 +7,11 @@
  *   1. The plan and its rate version are locked at the RFID tap, so a change
  *      that takes effect while a swap is in progress never touches it.
  *   2. The time window is picked by when the swap completes.
- *   3. The window's slab 1 rate covers the rider's first SLAB1_DAILY_KWH kWh
- *      of the EAT day, counting earlier swaps; slab 2 covers the rest.
+ *   3. The amount is the swap's kWh times that window's rate. One rate per
+ *      window: there are no slabs.
+ *
+ * A fast-charging session is priced the same way (see network.ts): the plan is
+ * locked when the session starts and the window is picked by when it ends.
  */
 
 import type {
@@ -22,9 +25,6 @@ import type {
 } from "./types";
 
 const EAT_OFFSET_MIN = 180;
-
-/** A rider's first this-many kWh each EAT day are billed at slab 1. */
-export const SLAB1_DAILY_KWH = 3;
 
 // ── Clock ────────────────────────────────────────────────────────────────────
 
@@ -116,9 +116,9 @@ function eatSecond(iso: string): number {
 }
 
 /**
- * The window in force at `at`, with both slab rates. Versions saved with
- * `windows` use them (inclusive "HH:mm:ss" ends); older ones fall back to the
- * single Standard rate and custom window, with one rate for both slabs.
+ * The window in force at `at`, with its rate. Versions saved with `windows`
+ * use them (inclusive "HH:mm:ss" ends); older ones fall back to the single
+ * Standard rate and custom window.
  */
 export function rateWindowAt(version: PlanVersion, at: string): RateWindow {
   if (version.windows?.length) {
@@ -132,12 +132,12 @@ export function rateWindowAt(version: PlanVersion, at: string): RateWindow {
   }
   const slot = slotFor(version, at);
   const rate = rateFor(version, slot);
-  if (slot === "standard") return { start: "00:00:00", end: "23:59:59", slab1: rate, slab2: rate, isBase: true };
+  if (slot === "standard") return { start: "00:00:00", end: "23:59:59", rate, isBase: true };
   // Legacy ends are exclusive "HH:mm"; windows end on their last second.
   const last = (secondOfDay(`${version.customWindowEnd}:00`) + 86_399) % 86_400;
   const pad = (n: number) => String(n).padStart(2, "0");
   const end = `${pad(Math.floor(last / 3600))}:${pad(Math.floor((last % 3600) / 60))}:${pad(last % 60)}`;
-  return { start: `${version.customWindowStart}:00`, end, slab1: rate, slab2: rate, isBase: false };
+  return { start: `${version.customWindowStart}:00`, end, rate, isBase: false };
 }
 
 // ── Stations ─────────────────────────────────────────────────────────────────
@@ -235,7 +235,7 @@ export interface EventPrice {
   planId: string;
   planName: string;
   versionId: string;
-  /** The window this event falls in, with its slab rates. */
+  /** The window this event falls in, with its rate. */
   window: RateWindow;
   /** Rest of the day or a custom window, for the badge. */
   slot: RateSlot;
@@ -251,10 +251,7 @@ export interface SwapPrice {
   window: RateWindow;
   slot: RateSlot;
   kWh: number;
-  /** The rider's kWh earlier the same EAT day, which uses up slab 1 first. */
-  kWhEarlierToday: number;
-  slab1KWh: number;
-  slab2KWh: number;
+  /** kWh times the window's rate. */
   amount: number;
   /**
    * What each event would price at on its own. Earlier rows read the book as
@@ -269,8 +266,7 @@ export function priceSwap(
   book: PricingBook,
   stationId: string,
   timing: SwapTiming,
-  kWh: number,
-  kWhEarlierToday = 0
+  kWh: number
 ): SwapPrice {
   const locked = resolvePlan(book, stationId, timing.rfidTapAt);
   const window = rateWindowAt(locked.version, timing.completedAt);
@@ -291,9 +287,7 @@ export function priceSwap(
     };
   });
 
-  const slab1KWh = Math.min(kWh, Math.max(0, SLAB1_DAILY_KWH - kWhEarlierToday));
-  const slab2KWh = kWh - slab1KWh;
-  const amount = slab1KWh * window.slab1 + slab2KWh * window.slab2;
+  const amount = kWh * window.rate;
 
   return {
     planId: locked.plan.id,
@@ -303,9 +297,6 @@ export function priceSwap(
     window,
     slot: slotOf(window),
     kWh,
-    kWhEarlierToday,
-    slab1KWh,
-    slab2KWh,
     amount: Math.round(amount * 100) / 100,
     events,
   };

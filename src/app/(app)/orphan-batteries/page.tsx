@@ -6,7 +6,7 @@ import { OrphanBatteryTable } from "@/components/orphan-batteries/OrphanBatteryT
 
 export default function OrphanBatteryPage() {
   return (
-    <AccessGuard module="swap_info">
+    <AccessGuard module="orphan_battery">
       <Topbar title="Orphan Battery" />
       <main className="flex flex-col flex-1 overflow-hidden">
         {/* As on Swap Audit: the page doesn't scroll; the table card fills the rest and scrolls its own rows. */}

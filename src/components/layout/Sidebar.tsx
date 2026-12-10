@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ZenoLogo, ZenoWordmark } from "./ZenoLogo";
 import { useAccess } from "@/lib/access";
 import type { AccessModule } from "@/lib/access";
 import { useAuthStore } from "@/store/auth";
@@ -32,21 +33,21 @@ const NAV: Entry[] = [
   {
     kind: "section", id: "fleet", label: "Fleet", icon: Bike, items: [
       { href: "/vehicle-tracking", label: "Vehicle Tracking", icon: Grid3X3, module: "vehicle" },
-      { href: "/battery-tracking", label: "Battery Tracking", icon: BatteryCharging, module: "vehicle" },
+      { href: "/battery-tracking", label: "Battery Tracking", icon: BatteryCharging, module: "battery_tracking" },
     ],
   },
   {
     kind: "section", id: "transactions", label: "Transactions", icon: ArrowLeftRight, items: [
       { href: "/swap-transactions", label: "Swap Transactions", icon: ArrowLeftRight, module: "swap_info" },
-      { href: "/swap-audit", label: "Swap Audit", icon: ScanSearch, module: "swap_info" },
-      { href: "/orphan-batteries", label: "Orphan Battery", icon: BatteryWarning, module: "swap_info" },
+      { href: "/swap-audit", label: "Swap Audit", icon: ScanSearch, module: "swap_audit" },
+      { href: "/orphan-batteries", label: "Orphan Battery", icon: BatteryWarning, module: "orphan_battery" },
       { href: "/wallet-transactions", label: "Wallet Transactions", icon: Wallet, module: "wallet_info" },
     ],
   },
   {
     kind: "section", id: "network", label: "Network", icon: PlugZap, items: [
       { href: "/zeno-charging", label: "Zeno Charging Network", icon: PlugZap, module: "charging" },
-      { href: "/swap-station-pricing", label: "Swap Station Pricing", icon: Tags, module: "pricing" },
+      { href: "/network-pricing", label: "Network Pricing", icon: Tags, module: "pricing" },
     ],
   },
   { kind: "link", leaf: { href: "/partners", label: "Partners", icon: Building2, module: "partners" } },
@@ -124,15 +125,9 @@ export function Sidebar() {
     >
       {/* Logo + collapse toggle */}
       <div className="flex items-center h-14 px-3 border-b border-white/10 shrink-0">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-zeno-red shrink-0">
-          <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4 text-white" stroke="currentColor" strokeWidth={2.5}>
-            <path d="M6 3L18 12L6 21" />
-          </svg>
-        </div>
+        <ZenoLogo className="w-8 h-8 shrink-0" />
         {!collapsed && (
-          <span className="ml-3 font-bold text-white text-base tracking-tight flex-1" style={display}>
-            ZENO
-          </span>
+          <span className="ml-3 flex-1"><ZenoWordmark className="h-3.5 w-auto" /></span>
         )}
         <button
           onClick={() => setCollapsed((v) => !v)}

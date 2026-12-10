@@ -154,14 +154,14 @@ check("outer spaces ignored", matchesSearch(s, "  BS0025  "));
 check("no match", !matchesSearch(s, "BS9999"));
 
 // ── Access ──
-check("route rides on swap_info", moduleForPath("/orphan-batteries") === "swap_info");
-check("partners can't be given it", !PARTNER_FEATURES.some((p) => p.startsWith("swap_info")));
+check("the page has its own permission", moduleForPath("/orphan-batteries") === "orphan_battery");
+check("partners can't be given it", !PARTNER_FEATURES.some((p) => p.startsWith("orphan_battery")));
 const perms = (role: string) => effectivePermissions(SEED_USERS.find((u) => u.role === role && !u.permissions));
-check("super admin can act", perms("zeno_super_admin").includes("swap_info_rw"));
-check("internal user can act", perms("zeno_admin").includes("swap_info_rw"));
-check("internal viewer reads only", perms("zeno_support").includes("swap_info_ro") && !perms("zeno_support").includes("swap_info_rw"));
+check("super admin can act", perms("zeno_super_admin").includes("orphan_battery_rw"));
+check("internal user reads only by default", perms("zeno_admin").includes("orphan_battery_ro") && !perms("zeno_admin").includes("orphan_battery_rw"));
+check("internal viewer doesn't see the page by default", !perms("zeno_support").some((p) => p.startsWith("orphan_battery")));
 for (const role of ["partner_super_admin", "partner_user"]) {
-  check(`${role} has no access`, !perms(role).some((p) => p.startsWith("swap_info")));
+  check(`${role} has no access`, !perms(role).some((p) => p.startsWith("orphan_battery")));
 }
 
 // ── Sample data ──

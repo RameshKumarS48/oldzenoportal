@@ -4,19 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PRICING_STATIONS } from "@/lib/mock/pricing-plans";
+import { cap, usePricingNetwork } from "@/lib/pricing/network";
 import { REASON_LABELS, stationHistory } from "@/lib/pricing/history";
 import { fmtEat } from "@/lib/pricing/format";
 import type { PricingPlan } from "@/lib/pricing/types";
 import { usePricingBook, usePricingNow } from "./shared";
 
-const STATION_BY_ID = new Map(PRICING_STATIONS.map((s) => [s.id, s]));
-
 /** A plan's name, linking to its page; a deleted plan has no page, so it reads "(deleted)". */
 function PlanName({ plan }: { plan: PricingPlan }) {
+  const net = usePricingNetwork();
   if (plan.archived) return <span className="text-slate-500">{plan.name} (deleted)</span>;
   return (
-    <Link href={`/swap-station-pricing/${plan.id}`} className="font-medium text-slate-800 hover:text-zeno-teal hover:underline">
+    <Link href={`${net.path}/${plan.id}`} className="font-medium text-slate-800 hover:text-zeno-teal hover:underline">
       {plan.name}
     </Link>
   );
@@ -30,6 +29,7 @@ function PlanName({ plan }: { plan: PricingPlan }) {
  */
 export function StationHistoryDrawer({ stationId, onClose }: { stationId: string | null; onClose: () => void }) {
   const book = usePricingBook();
+  const net = usePricingNetwork();
   const now = usePricingNow();
   const open = stationId !== null;
   // Keep the last station while the panel slides out.
@@ -49,7 +49,7 @@ export function StationHistoryDrawer({ stationId, onClose }: { stationId: string
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  const station = shown ? STATION_BY_ID.get(shown) : undefined;
+  const station = shown ? net.byId.get(shown) : undefined;
   const history = shown && station ? stationHistory(book, shown, now) : [];
 
   return (
@@ -82,7 +82,7 @@ export function StationHistoryDrawer({ stationId, onClose }: { stationId: string
 
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {!station ? (
-            <p className="text-sm text-slate-500">Station not found.</p>
+            <p className="text-sm text-slate-500">{cap(net.unit)} not found.</p>
           ) : (
             <div className="space-y-6">
               {/* The newest entry is the plan it's on now, so there's no separate "Plan now". */}
