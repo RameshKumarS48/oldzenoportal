@@ -1,15 +1,15 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import Link from "next/link";
 import {
-  AlertTriangle, BatteryWarning, CheckCircle2, ChevronDown, ChevronUp, MessageSquarePlus, RotateCcw, Search, XCircle,
+  AlertTriangle, BatteryWarning, CheckCircle2, MessageSquarePlus, RotateCcw, Search, XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { AuditTrailPanel, TrailLinkButton, TrailToggle, trailPanelId, trailRowClick } from "@/components/ui/audit-trail";
 import { ClearFiltersButton } from "@/components/ui/ClearFiltersButton";
 import { FilterChip, FilterChips } from "@/components/ui/FilterChip";
 import { DateRangeFilter, rangeLabel, type DayRange } from "@/components/swap-transactions/DateRangeFilter";
@@ -52,8 +52,6 @@ const APPROVE =
   "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-emerald-700 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors";
 const REJECT =
   "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-red-700 bg-red-50 text-red-700 hover:bg-red-100 transition-colors";
-/** The Portal's teal link, lightened in dark mode. */
-const LINK = "font-medium text-zeno-teal dark:text-(--sidebar-text) underline-offset-2 hover:underline rounded";
 const FIELD =
   "text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/20 text-slate-600";
 
@@ -167,14 +165,41 @@ function NoteDialog({
   );
 }
 
-// ── History (the expanded row) ───────────────────────────────────────────────
+// ── Audit trail (the expanded row) ───────────────────────────────────────────
 
-function History({ alert }: { alert: OrphanAlert }) {
-  // The detection itself is the row's own Detected column, so the history lists only what people did.
+/** The row's serial and station cells, which describe the trail's links to screen readers. */
+const serialCellId = (alertId: string) => `orphan-${alertId}-serial`;
+const stationCellId = (alertId: string) => `orphan-${alertId}-station`;
+
+function AuditTrail({
+  alert, batteryHref, stationHref,
+}: {
+  alert: OrphanAlert;
+  /** The battery's page in Battery Tracking; null when the viewer can't open it. */
+  batteryHref: string | null;
+  /** The station's entry in Zeno Charging Network; null when it has none or the viewer can't open it. */
+  stationHref: string | null;
+}) {
+  // The detection itself is the row's own Detected column, so the trail lists only what people did.
   const events = alert.history.filter((ev) => ev.kind !== "detected");
   return (
-    <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">History</p>
+    <AuditTrailPanel
+      id={trailPanelId(alert.id)}
+      actions={(batteryHref || stationHref) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {batteryHref && (
+            <TrailLinkButton href={batteryHref} describedBy={serialCellId(alert.id)}>
+              View in Battery Tracking
+            </TrailLinkButton>
+          )}
+          {stationHref && (
+            <TrailLinkButton href={stationHref} describedBy={stationCellId(alert.id)}>
+              View in Charging Network
+            </TrailLinkButton>
+          )}
+        </div>
+      )}
+    >
       {events.length === 0 && <p className="text-xs text-slate-400">No actions yet.</p>}
       <div className="space-y-3">
         {events.map((ev, i) => (
@@ -198,7 +223,7 @@ function History({ alert }: { alert: OrphanAlert }) {
           </div>
         ))}
       </div>
-    </div>
+    </AuditTrailPanel>
   );
 }
 
@@ -380,45 +405,34 @@ export function OrphanBatteryTable() {
                 const expanded = expandedId === alert.id;
                 const actions = allowedActions(alert.status, canWrite);
                 const toggle = () => setExpandedId(expanded ? null : alert.id);
+                // Where the trail's buttons go: the pages the serial and BS code used to link to.
+                const batteryHref = canOpenBattery
+                  ? `/battery-tracking/${encodeURIComponent(alert.batterySerial)}?from=orphan-batteries`
+                  : null;
+                const stationHref = stationEntry[alert.stationCode]
+                  ? `/zeno-charging/${stationEntry[alert.stationCode]}?from=orphan-batteries`
+                  : null;
                 return (
                   <Fragment key={alert.id}>
+                    {/* A click on the row opens its trail too, as on Swap Transactions; the Trail
+                        button stays the keyboard and screen reader control. */}
                     <tr
-                      className={cn("hover:bg-slate-50 transition-colors cursor-pointer ", expanded && "bg-slate-50")}
-                      onClick={toggle}
+                      onClick={trailRowClick(toggle)}
+                      className={cn("hover:bg-slate-50 transition-colors cursor-pointer", expanded && "bg-slate-50")}
                     >
                       <td className="px-2 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                         <CopyButton value={alert.id} label="Alert ID" />
                       </td>
-                      {/* The serial opens the battery's page in Battery Tracking. */}
-                      <td className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {canOpenBattery ? (
-                          <Link
-                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}?from=orphan-batteries`}
-                            aria-label={`Open battery ${alert.batterySerial} in Battery Tracking`}
-                            className={LINK}
-                          >
-                            {alert.batterySerial}
-                          </Link>
-                        ) : (
-                          <span className="text-slate-600">{alert.batterySerial}</span>
-                        )}
+                      {/* Plain text: the trail's "View in Battery Tracking" opens the battery. */}
+                      <td id={serialCellId(alert.id)} className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap text-slate-600">
+                        {alert.batterySerial}
                       </td>
                       <td className="px-2 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         <CopyButton value={alert.imei} label="IMEI" />
                       </td>
-                      {/* The BS code opens the station's entry in Zeno Charging Network. */}
-                      <td className="px-2 py-2.5 font-mono whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {stationEntry[alert.stationCode] ? (
-                          <Link
-                            href={`/zeno-charging/${stationEntry[alert.stationCode]}?from=orphan-batteries`}
-                            aria-label={`Open swap station ${alert.stationCode} in Zeno Charging Network`}
-                            className={LINK}
-                          >
-                            {alert.stationCode}
-                          </Link>
-                        ) : (
-                          <span className="text-slate-700">{alert.stationCode}</span>
-                        )}
+                      {/* Plain text: the trail's "View in Charging Network" opens the station. */}
+                      <td id={stationCellId(alert.id)} className="px-2 py-2.5 font-mono whitespace-nowrap text-slate-700">
+                        {alert.stationCode}
                       </td>
                       <td className="px-2 py-2.5 text-slate-600 whitespace-nowrap text-[11px]">
                         {fmtEatDay(alert.detectedAt)}
@@ -430,6 +444,7 @@ export function OrphanBatteryTable() {
                         <span className={cn(LABEL, STATUS_COLORS[alert.status])}>{STATUS_LABELS[alert.status]}</span>
                       </td>
                       {/* A thin divider keeps information and actions apart. */}
+                      {/* Clicks anywhere in Actions, buttons or not, leave the row alone, as on Swap Transactions. */}
                       <td className="px-2 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-1 whitespace-nowrap">
                           {actions.includes("approve") && (
@@ -457,15 +472,7 @@ export function OrphanBatteryTable() {
                               <RotateCcw className="w-3 h-3 text-amber-700" /> Reopen
                             </button>
                           )}
-                          <button
-                            onClick={toggle}
-                            aria-expanded={expanded}
-                            aria-label={`History of ${alert.id}`}
-                            title="History"
-                            className="ml-auto p-1 rounded text-slate-500 hover:bg-slate-100 transition-colors"
-                          >
-                            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
+                          <TrailToggle expanded={expanded} controls={trailPanelId(alert.id)} onClick={toggle} />
                         </div>
                       </td>
                     </tr>
@@ -473,7 +480,7 @@ export function OrphanBatteryTable() {
                     {expanded && (
                       <tr>
                         <td colSpan={HEADERS.length} className="p-0">
-                          <History alert={alert} />
+                          <AuditTrail alert={alert} batteryHref={batteryHref} stationHref={stationHref} />
                         </td>
                       </tr>
                     )}
