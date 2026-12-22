@@ -4,22 +4,22 @@ import { usePathParam } from "@/components/layout/StaticShell";
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ChargingMapView } from "@/components/zeno-charging/ChargingMapView";
-import { AlertTriangle, ArchiveRestore, ArrowLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { Topbar } from "@/components/layout/Topbar";
 import { ChargingGate } from "@/components/zeno-charging/ChargingGate";
 import { StatusBadge } from "@/components/zeno-charging/StatusBadge";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Callout } from "@/components/ui/callout";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
+import { ReturnToAlertLink } from "@/components/orphan-batteries/ReturnToAlertLink";
 import { archiveAsset, restoreAsset, useHistory, type AuditEntry, type Me } from "@/components/zeno-charging/api";
 import { FIELDS, FIELD_BY_KEY, SECTIONS, isPublic, mapsUrl, type ChargingAsset, type FieldKey } from "@/lib/charging/fields";
 import { toast } from "@/store/toast";
 
 export default function ChargingAssetPage() {
   const id = usePathParam(1);
-  // Opened from an Orphan Battery alert: the link back returns there, not to the network list.
-  const fromOrphan = useSearchParams().get("from") === "orphan-batteries";
   return (
     <>
       <Topbar title="Zeno Charging Network" />
@@ -27,7 +27,7 @@ export default function ChargingAssetPage() {
         {({ assets, me }) => {
           const asset = assets.find((a) => a.id === id);
           return asset
-            ? <AssetDetail asset={asset} assets={assets} me={me} fromOrphan={fromOrphan} />
+            ? <AssetDetail asset={asset} assets={assets} me={me} />
             : <main className="flex flex-1 items-center justify-center bg-zeno-bg text-sm text-slate-500">This asset doesn’t exist. <Link href="/zeno-charging" className="ml-1 underline">Back to the list</Link></main>;
         }}
       </ChargingGate>
@@ -37,7 +37,7 @@ export default function ChargingAssetPage() {
 
 const BTN = "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B49]/40";
 
-function AssetDetail({ asset, assets, me, fromOrphan }: { asset: ChargingAsset; assets: ChargingAsset[]; me: Me; fromOrphan: boolean }) {
+function AssetDetail({ asset, assets, me }: { asset: ChargingAsset; assets: ChargingAsset[]; me: Me }) {
   const [archiving, setArchiving] = useState(false);
   const [reason, setReason] = useState("");
   const router = useRouter();
@@ -69,7 +69,19 @@ function AssetDetail({ asset, assets, me, fromOrphan }: { asset: ChargingAsset; 
     <main className="flex flex-1 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3.5 shrink-0">
         <div className="min-w-0">
-          <Link href={fromOrphan ? "/orphan-batteries" : "/zeno-charging"} className="mb-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"><ArrowLeft className="h-3 w-3" /> {fromOrphan ? "Orphan Battery" : "Zeno Charging Network"}</Link>
+          {/* The way back to an orphan battery alert when opened from one, then where this page
+              sits, in the sidebar's words: the BS code, or the name for an asset without one.
+              The header is outside the content's scroll, so it stays in view. */}
+          <div className="mb-1 flex flex-col items-start gap-3">
+            <ReturnToAlertLink />
+            <Breadcrumb
+              items={[
+                { label: "Network" },
+                { label: "Zeno Charging Network", href: "/zeno-charging" },
+                { label: asset.assetId ?? asset.assetName },
+              ]}
+            />
+          </div>
           <h1 className="truncate text-base font-semibold text-slate-800">{asset.assetName}</h1>
           <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-mono">{asset.assetId ?? "No Asset ID"}</span> · {asset.assetType} · <span className="font-mono">{asset.siteId}</span>

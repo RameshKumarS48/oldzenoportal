@@ -11,6 +11,9 @@ import { AccessGuard } from "@/components/ui/AccessGuard";
 import { Topbar } from "@/components/layout/Topbar";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
+import { ReturnToAlertLink } from "@/components/orphan-batteries/ReturnToAlertLink";
+import { alertContext } from "@/lib/orphan-batteries/return-link";
 import { useBatteries } from "@/components/battery-tracking/use-batteries";
 import { stationByCode, vehicleByVin, type BatteryAsset } from "@/lib/mock/battery-tracking";
 import { useAssetTrackingStore } from "@/store/asset-tracking";
@@ -97,7 +100,7 @@ export default function BatteryDetailPage() {
     <AccessGuard module="battery_tracking">
       <Topbar title="Battery Tracking" />
       <main className="flex flex-col flex-1 overflow-hidden">
-        {/* Back carries the table's URL query, which needs a Suspense boundary for the build. */}
+        {/* The breadcrumb and return link read the URL query, which needs a Suspense boundary for the build. */}
         <Suspense fallback={null}>
           <BatteryDetail />
         </Suspense>
@@ -109,21 +112,23 @@ export default function BatteryDetailPage() {
 /**
  * One battery: the dev portal's detail view, laid out like the vehicle detail
  * page. The details card is on the left and a Google Maps embed on the right;
- * below lg (1024px) they stack. Back returns to the table with the search,
- * filter, sort and page it had, which arrive here as the URL query.
+ * below lg (1024px) they stack. The breadcrumb's "Battery Tracking" returns to
+ * the table with the search, filter, sort and page it had, which arrive here as
+ * the URL query.
  */
 function BatteryDetail() {
   const serial = usePathParam(1);
   const serialNo = decodeURIComponent(serial ?? "");
   const pathname = usePathname();
   const params = useSearchParams();
-  // The query is the table's state, for Back, plus this page's own `tab`, which Back leaves out.
+  // The query is the table's state, for the breadcrumb, plus this page's own `tab`, which it leaves out.
   const listParams = new URLSearchParams(params.toString());
   listParams.delete("tab");
   const query = listParams.toString();
-  // Opened from an Orphan Battery alert: Back returns there, not to the Battery Tracking table.
-  const fromOrphan = params.get("from") === "orphan-batteries";
-  const backHref = fromOrphan ? "/orphan-batteries" : `/battery-tracking${query ? `?${query}` : ""}`;
+  // Opened from an Orphan Battery alert's Trail: the return link shows, and the URL holds the
+  // alert's list state rather than this table's, so the breadcrumb goes to the plain table.
+  const fromAlert = alertContext(params);
+  const listHref = fromAlert ? "/battery-tracking" : `/battery-tracking${query ? `?${query}` : ""}`;
   // The tab starts from the URL (so a reload keeps it); switching writes it back, replacing
   // the entry so Back still leaves the page in one step.
   const [tab, setTabState] = useState<PanelTab>(params.get("tab") === "logs" ? "logs" : "location");
@@ -148,9 +153,9 @@ function BatteryDetail() {
           title="Battery not found"
           description={`No battery has serial number ${serialNo || "(none)"}. Check the serial number: a battery is created at its first Bring-up 1/2.`}
           action={
-            <Link href={backHref} className={LINK}>
+            <Link href={fromAlert?.backHref ?? listHref} className={LINK}>
               <ArrowLeft className="w-3.5 h-3.5" />
-              {fromOrphan ? "Back to Orphan Battery" : "Back to Battery Tracking"}
+              {fromAlert ? `Back to alert ${fromAlert.alertId}` : "Back to Battery Tracking"}
             </Link>
           }
         />
@@ -165,15 +170,18 @@ function BatteryDetail() {
 
   return (
     <>
-      {/* Header */}
-      <div className="flex items-center px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">
-        <Link
-          href={backHref}
-          className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-800 transition-colors font-medium rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-zeno-teal/40"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back
-        </Link>
+      {/* Header: the way back to an orphan battery alert when opened from one, then where this
+          page sits, in the sidebar's words. Outside the body's scroll, so it stays in view (and
+          outside the tabs, so it stays as they change). */}
+      <div className="flex flex-col items-start gap-3 px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">
+        <ReturnToAlertLink />
+        <Breadcrumb
+          items={[
+            { label: "Fleet" },
+            { label: "Battery Tracking", href: listHref },
+            { label: battery.serialNo },
+          ]}
+        />
       </div>
 
       {/* Body: card left, map right; stacked and scrolling below lg. */}
