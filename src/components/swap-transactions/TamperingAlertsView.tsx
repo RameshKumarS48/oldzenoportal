@@ -1,11 +1,10 @@
 "use client";
 
 import { Fragment, useState, useMemo, useEffect, useRef } from "react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   Search, ChevronDown, ChevronUp, Info, CheckCircle2, XCircle,
-  AlertTriangle, Ban, Bell, Unlock, RotateCcw, ShieldAlert, ArrowRight, X,
+  AlertTriangle, Ban, Bell, Unlock, RotateCcw, ShieldAlert, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -13,6 +12,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { AuditTrailPanel, TrailLinkButton, TrailToggle, trailPanelId, trailRowClick } from "@/components/ui/audit-trail";
 import { toast } from "@/store/toast";
 import { useTamperingAlertsStore } from "@/store/tampering-alerts";
 import type { TamperingAlert, ViolationType, AlertStatus } from "@/store/tampering-alerts";
@@ -161,8 +161,11 @@ function AuditTrail({ alert, swapAuditHref }: { alert: TamperingAlert; swapAudit
   ];
 
   return (
-    <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">Audit Trail</p>
+    <AuditTrailPanel
+      id={trailPanelId(alert.id)}
+      // Navigation only, for every alert whatever its status.
+      actions={swapAuditHref && <TrailLinkButton href={swapAuditHref}>View in Swap Audit</TrailLinkButton>}
+    >
       <div className="space-y-3">
         {events.map((ev, i) => (
           <div key={i} className="flex items-start gap-3">
@@ -180,18 +183,7 @@ function AuditTrail({ alert, swapAuditHref }: { alert: TamperingAlert; swapAudit
           </div>
         ))}
       </div>
-
-      {/* Navigation only, for every alert whatever its status. Styled as the Swap
-          Audit drawer's Previous/Next buttons. */}
-      {swapAuditHref && <div className="mt-3">
-        <Link
-          href={swapAuditHref}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
-        >
-          View in Swap Audit <ArrowRight className="w-3 h-3" />
-        </Link>
-      </div>}
-    </div>
+    </AuditTrailPanel>
   );
 }
 
@@ -639,7 +631,7 @@ export function TamperingAlertsView() {
                         // Swap Audit's selected-row style, for the alert we came back to.
                         focusId === alert.id && "bg-zeno-teal/5 dark:bg-(--sidebar-text)/10"
                       )}
-                      onClick={() => toggleRow(alert.id)}
+                      onClick={trailRowClick(() => toggleRow(alert.id))}
                     >
                       <td className="px-3 py-2.5">
                         <p className="font-medium text-slate-700 whitespace-nowrap">
@@ -763,13 +755,11 @@ export function TamperingAlertsView() {
                           )}
 
                           {/* Expand */}
-                          <button
+                          <TrailToggle
+                            expanded={expanded}
+                            controls={trailPanelId(alert.id)}
                             onClick={() => toggleRow(alert.id)}
-                            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
-                          >
-                            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                            Trail
-                          </button>
+                          />
 
                         </div>
                       </td>

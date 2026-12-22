@@ -1,15 +1,16 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
-import Link from "next/link";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, BatteryWarning, CheckCircle2, ChevronDown, ChevronUp, MessageSquarePlus, RotateCcw, Search, XCircle,
+  AlertTriangle, BatteryWarning, CheckCircle2, MessageSquarePlus, RotateCcw, Search, X, XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { AuditTrailPanel, TrailLinkButton, TrailToggle, trailPanelId, trailRowClick } from "@/components/ui/audit-trail";
 import { ClearFiltersButton } from "@/components/ui/ClearFiltersButton";
 import { FilterChip, FilterChips } from "@/components/ui/FilterChip";
 import { DateRangeFilter, rangeLabel, type DayRange } from "@/components/swap-transactions/DateRangeFilter";
@@ -24,6 +25,7 @@ import {
   act, allowedActions, checkNote, EVENT_LABELS, inDays, lastDays, matchesSearch, noteRequired, NOTE_MAX,
   STATUS_LABELS, weekKpis,
 } from "@/lib/orphan-batteries/rules";
+import { detailQuery, isAlertId } from "@/lib/orphan-batteries/return-link";
 import type { OrphanAction, OrphanAlert, OrphanEventKind, OrphanStatus } from "@/lib/orphan-batteries/types";
 import { useOrphanAlerts } from "./use-orphan-alerts";
 
@@ -52,8 +54,6 @@ const APPROVE =
   "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-emerald-700 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors";
 const REJECT =
   "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-red-700 bg-red-50 text-red-700 hover:bg-red-100 transition-colors";
-/** The Portal's teal link, lightened in dark mode. */
-const LINK = "font-medium text-zeno-teal dark:text-(--sidebar-text) underline-offset-2 hover:underline rounded";
 const FIELD =
   "text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/20 text-slate-600";
 
@@ -64,6 +64,36 @@ const STATUS_OPTIONS: [string, string][] = [
 
 const DATE_LABELS: Record<string, string> = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days" };
 const DATE_DAYS: Record<string, number> = { today: 1, "7d": 7, "30d": 30 };
+const PER_PAGE_OPTIONS = [25, 50, 100];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** How long the alert a user came back to stays highlighted. */
+const HIGHLIGHT_MS = 2000;
+
+/**
+ * The list's state as it arrives in the URL (kept there with replace, so a
+ * refresh, browser Back and "Back to alert" all land on the same view).
+ * Anything unknown or malformed falls back to the default.
+ */
+function stateFromUrl(params: URLSearchParams) {
+  const status = params.get("status") ?? "";
+  const start = params.get("start") ?? "", end = params.get("end") ?? "";
+  const range = DAY.test(start) && DAY.test(end) ? { from: start, to: end } : null;
+  let date = params.get("date") ?? "";
+  if (date === "custom" ? !range : !DATE_DAYS[date]) date = "";
+  const page = Number(params.get("page"));
+  const per = Number(params.get("per"));
+  const alert = params.get("alert");
+  return {
+    search: params.get("q") ?? "",
+    status: status in STATUS_LABELS ? status : "",
+    date,
+    range: date === "custom" ? range : null,
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+    per: PER_PAGE_OPTIONS.includes(per) ? per : 25,
+    alert: isAlertId(alert) ? alert : null,
+  };
+}
 
 /** "01 Dec 2026" in EAT, whatever the viewer's zone. */
 const fmtEatDay = (iso: string) =>
@@ -167,14 +197,42 @@ function NoteDialog({
   );
 }
 
-// ── History (the expanded row) ───────────────────────────────────────────────
+// ── Audit trail (the expanded row) ───────────────────────────────────────────
 
-function History({ alert }: { alert: OrphanAlert }) {
-  // The detection itself is the row's own Detected column, so the history lists only what people did.
+/** The row's serial and station cells, which describe the trail's links to screen readers. */
+const serialCellId = (alertId: string) => `orphan-${alertId}-serial`;
+const stationCellId = (alertId: string) => `orphan-${alertId}-station`;
+
+function AuditTrail({
+  alert, batteryHref, stationHref,
+}: {
+  alert: OrphanAlert;
+  /** The battery's page in Battery Tracking; null when the viewer can't open it. */
+  batteryHref: string | null;
+  /** The station's entry in Zeno Charging Network; null when it has none or the viewer can't open it. */
+  stationHref: string | null;
+}) {
+  // The detection itself is the row's own Detected column, so the trail lists only what people did.
   const events = alert.history.filter((ev) => ev.kind !== "detected");
   return (
-    <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">History</p>
+    <AuditTrailPanel
+      id={trailPanelId(alert.id)}
+      title="History"
+      actions={(batteryHref || stationHref) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {batteryHref && (
+            <TrailLinkButton href={batteryHref} describedBy={serialCellId(alert.id)}>
+              View in Battery Tracking
+            </TrailLinkButton>
+          )}
+          {stationHref && (
+            <TrailLinkButton href={stationHref} describedBy={stationCellId(alert.id)}>
+              View in Charging Network
+            </TrailLinkButton>
+          )}
+        </div>
+      )}
+    >
       {events.length === 0 && <p className="text-xs text-slate-400">No actions yet.</p>}
       <div className="space-y-3">
         {events.map((ev, i) => (
@@ -198,7 +256,7 @@ function History({ alert }: { alert: OrphanAlert }) {
           </div>
         ))}
       </div>
-    </div>
+    </AuditTrailPanel>
   );
 }
 
@@ -226,14 +284,26 @@ export function OrphanBatteryTable() {
     return byCode;
   }, [chargingAssets, canOpenStation]);
 
-  const [search, setSearch]             = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [dateFilter, setDateFilter]     = useState("");
-  const [dateRange, setDateRange]       = useState<DayRange | null>(null);
+  // The filters and page start from the URL: a refresh, browser Back or "Back to alert" from a detail page.
+  const params = useSearchParams();
+  const [initial] = useState(() => stateFromUrl(params));
+  const [search, setSearch]             = useState(initial.search);
+  const [statusFilter, setStatusFilter] = useState(initial.status);
+  const [dateFilter, setDateFilter]     = useState(initial.date);
+  const [dateRange, setDateRange]       = useState<DayRange | null>(initial.range);
   const [expandedId, setExpandedId]     = useState<string | null>(null);
   const [target, setTarget]             = useState<{ alert: OrphanAlert; action: OrphanAction } | null>(null);
-  const [page, setPage]                 = useState(1);
-  const [perPage, setPerPage]           = useState(25);
+  const [page, setPage]                 = useState(initial.page);
+  const [perPage, setPerPage]           = useState(initial.per);
+  /** The alert "Back to alert" returned to, until the list has landed on it. */
+  const [landingId, setLandingId]       = useState<string | null>(initial.alert);
+  /** That alert, briefly highlighted once landed on. */
+  const [highlightId, setHighlightId]   = useState<string | null>(null);
+  /** That alert, when the restored filters leave it out. */
+  const [missingId, setMissingId]       = useState<string | null>(null);
+  /** Bumped on each landing, to scroll to the row and focus its Trail after it renders. */
+  const [landedTick, setLandedTick]     = useState(0);
+  const liveRef = useRef<HTMLSpanElement>(null);
 
   const alerts = useMemo(() => data?.rows ?? [], [data]);
   const now = data?.loadedAt ?? 0;
@@ -258,6 +328,59 @@ export function OrphanBatteryTable() {
     setPage(1);
   }
 
+  // Landing on the alert we came back to, once the rows exist: its page, its Trail open.
+  // Adjusted during render, as above (and after it, so a "Show it" that clears the
+  // filters lands on the alert's page rather than the first).
+  if (landingId && data) {
+    setLandingId(null);
+    const i = filtered.findIndex((a) => a.id === landingId);
+    if (i >= 0) {
+      setPage(Math.floor(i / perPage) + 1);
+      setExpandedId(landingId);
+      setHighlightId(landingId);
+      setMissingId(null);
+      setLandedTick((t) => t + 1);
+    } else {
+      setMissingId(landingId);
+    }
+  }
+
+  // After the landing renders: the row in view, focus on its Trail, and a word for screen readers.
+  useEffect(() => {
+    if (!landedTick || !highlightId) return;
+    const toggle = document.querySelector<HTMLElement>(`button[aria-controls="${CSS.escape(trailPanelId(highlightId))}"]`);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    toggle?.closest("tr")?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    toggle?.focus({ preventScroll: true });
+    if (liveRef.current) liveRef.current.textContent = `Returned to alert ${highlightId}. Trail expanded.`;
+    const timer = window.setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+    // Only on a landing, not every time the highlight changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landedTick]);
+
+  // The list's state, for the URL and for the Trail's links (so "Back to alert" restores it).
+  const listState = useMemo(() => {
+    const q = new URLSearchParams();
+    if (search) q.set("q", search);
+    if (statusFilter) q.set("status", statusFilter);
+    if (dateFilter) q.set("date", dateFilter);
+    if (dateFilter === "custom" && dateRange) { q.set("start", dateRange.from); q.set("end", dateRange.to); }
+    if (page > 1) q.set("page", String(page));
+    if (perPage !== 25) q.set("per", String(perPage));
+    return q;
+  }, [search, statusFilter, dateFilter, dateRange, page, perPage]);
+
+  // Kept in the URL with replace, never push. This also drops the `alert` we arrived with,
+  // so a refresh doesn't land again and Back doesn't loop.
+  useEffect(() => {
+    const query = listState.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(window.history.state, "", next);
+    }
+  }, [listState]);
+
   // An action can take a row out of a filtered list: step back if this page is now past the end.
   const lastPage = Math.max(1, Math.ceil(filtered.length / perPage));
   const current = Math.min(page, lastPage);
@@ -271,6 +394,13 @@ export function OrphanBatteryTable() {
 
   const hasFilters = !!(search || statusFilter || dateFilter);
   const clearFilters = () => { setSearch(""); setStatusFilter(""); setDateFilter(""); setDateRange(null); };
+
+  // "Show it": drop every filter, then land on the alert as on return (Swap Transactions' pattern).
+  const showMissing = () => {
+    clearFilters();
+    setLandingId(missingId);
+  };
+  const missingExists = !!missingId && alerts.some((a) => a.id === missingId);
 
   const handleConfirm = (note: string, at: number) => {
     if (!target) return;
@@ -353,6 +483,25 @@ export function OrphanBatteryTable() {
         </FilterChips>
       )}
 
+      {/* Where the alert we came back to went, when the restored filters leave it out. */}
+      {missingId && (
+        <div role="status" className="shrink-0 bg-white rounded-xl border border-slate-200 px-4 py-2.5 flex items-center gap-3">
+          <span className="text-xs text-slate-600">Alert {missingId} isn&apos;t in the current view.</span>
+          {missingExists && hasFilters && (
+            <button type="button" onClick={showMissing} className="text-xs text-slate-400 hover:text-slate-600">Show it</button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMissingId(null)}
+            aria-label="Dismiss"
+            className="ml-auto p-1 rounded-lg hover:bg-slate-100 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      <span ref={liveRef} aria-live="polite" className="sr-only" />
+
       {/* Table */}
       <div className="flex flex-col flex-1 min-h-0 bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
@@ -380,45 +529,41 @@ export function OrphanBatteryTable() {
                 const expanded = expandedId === alert.id;
                 const actions = allowedActions(alert.status, canWrite);
                 const toggle = () => setExpandedId(expanded ? null : alert.id);
+                // Where the trail's buttons go: the pages the serial and BS code used to link to.
+                // They carry the alert and this list's state, for the detail page's "Back to alert".
+                const back = detailQuery(alert.id, listState);
+                const batteryHref = canOpenBattery
+                  ? `/battery-tracking/${encodeURIComponent(alert.batterySerial)}?${back}`
+                  : null;
+                const stationHref = stationEntry[alert.stationCode]
+                  ? `/zeno-charging/${stationEntry[alert.stationCode]}?${back}`
+                  : null;
                 return (
                   <Fragment key={alert.id}>
+                    {/* A click on the row opens its trail too, as on Swap Transactions; the Trail
+                        button stays the keyboard and screen reader control. */}
                     <tr
-                      className={cn("hover:bg-slate-50 transition-colors cursor-pointer ", expanded && "bg-slate-50")}
-                      onClick={toggle}
+                      onClick={trailRowClick(toggle)}
+                      className={cn(
+                        "hover:bg-slate-50 transition-colors motion-reduce:transition-none cursor-pointer",
+                        expanded && "bg-slate-50",
+                        // The alert we came back to, for a moment: Swap Transactions' returned-row tint.
+                        highlightId === alert.id && "bg-zeno-teal/5 dark:bg-(--sidebar-text)/10"
+                      )}
                     >
                       <td className="px-2 py-2.5 font-mono text-slate-700 whitespace-nowrap">
                         <CopyButton value={alert.id} label="Alert ID" />
                       </td>
-                      {/* The serial opens the battery's page in Battery Tracking. */}
-                      <td className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {canOpenBattery ? (
-                          <Link
-                            href={`/battery-tracking/${encodeURIComponent(alert.batterySerial)}?from=orphan-batteries`}
-                            aria-label={`Open battery ${alert.batterySerial} in Battery Tracking`}
-                            className={LINK}
-                          >
-                            {alert.batterySerial}
-                          </Link>
-                        ) : (
-                          <span className="text-slate-600">{alert.batterySerial}</span>
-                        )}
+                      {/* Plain text: the trail's "View in Battery Tracking" opens the battery. */}
+                      <td id={serialCellId(alert.id)} className="px-2 py-2.5 font-mono text-[11px] whitespace-nowrap text-slate-600">
+                        {alert.batterySerial}
                       </td>
                       <td className="px-2 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         <CopyButton value={alert.imei} label="IMEI" />
                       </td>
-                      {/* The BS code opens the station's entry in Zeno Charging Network. */}
-                      <td className="px-2 py-2.5 font-mono whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {stationEntry[alert.stationCode] ? (
-                          <Link
-                            href={`/zeno-charging/${stationEntry[alert.stationCode]}?from=orphan-batteries`}
-                            aria-label={`Open swap station ${alert.stationCode} in Zeno Charging Network`}
-                            className={LINK}
-                          >
-                            {alert.stationCode}
-                          </Link>
-                        ) : (
-                          <span className="text-slate-700">{alert.stationCode}</span>
-                        )}
+                      {/* Plain text: the trail's "View in Charging Network" opens the station. */}
+                      <td id={stationCellId(alert.id)} className="px-2 py-2.5 font-mono whitespace-nowrap text-slate-700">
+                        {alert.stationCode}
                       </td>
                       <td className="px-2 py-2.5 text-slate-600 whitespace-nowrap text-[11px]">
                         {fmtEatDay(alert.detectedAt)}
@@ -430,6 +575,7 @@ export function OrphanBatteryTable() {
                         <span className={cn(LABEL, STATUS_COLORS[alert.status])}>{STATUS_LABELS[alert.status]}</span>
                       </td>
                       {/* A thin divider keeps information and actions apart. */}
+                      {/* Clicks anywhere in Actions, buttons or not, leave the row alone, as on Swap Transactions. */}
                       <td className="px-2 py-2.5 border-l border-slate-200" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-1 whitespace-nowrap">
                           {actions.includes("approve") && (
@@ -457,15 +603,7 @@ export function OrphanBatteryTable() {
                               <RotateCcw className="w-3 h-3 text-amber-700" /> Reopen
                             </button>
                           )}
-                          <button
-                            onClick={toggle}
-                            aria-expanded={expanded}
-                            aria-label={`History of ${alert.id}`}
-                            title="History"
-                            className="ml-auto p-1 rounded text-slate-500 hover:bg-slate-100 transition-colors"
-                          >
-                            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
+                          <TrailToggle expanded={expanded} controls={trailPanelId(alert.id)} onClick={toggle} />
                         </div>
                       </td>
                     </tr>
@@ -473,7 +611,7 @@ export function OrphanBatteryTable() {
                     {expanded && (
                       <tr>
                         <td colSpan={HEADERS.length} className="p-0">
-                          <History alert={alert} />
+                          <AuditTrail alert={alert} batteryHref={batteryHref} stationHref={stationHref} />
                         </td>
                       </tr>
                     )}
