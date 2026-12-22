@@ -71,18 +71,20 @@ export function TrailToggle({
   );
 }
 
-/** The panel under an expanded row: the "Audit Trail" heading, the events, then any links. */
+/** The panel under an expanded row: its heading ("Audit Trail" unless named), the events, then any links. */
 export function AuditTrailPanel({
-  id, children, actions,
+  id, title = "Audit Trail", children, actions,
 }: {
   id: string;
+  /** The panel's heading, shown in capitals. */
+  title?: string;
   children: ReactNode;
   /** Navigation shown under the events (TrailLinkButton). */
   actions?: ReactNode;
 }) {
   return (
     <div id={id} className="px-6 py-4 bg-slate-50 border-t border-slate-100">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">Audit Trail</p>
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">{title}</p>
       {children}
       {actions && <div className="mt-3">{actions}</div>}
     </div>

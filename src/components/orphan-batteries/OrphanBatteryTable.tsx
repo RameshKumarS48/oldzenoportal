@@ -217,6 +217,7 @@ function AuditTrail({
   return (
     <AuditTrailPanel
       id={trailPanelId(alert.id)}
+      title="History"
       actions={(batteryHref || stationHref) && (
         <div className="flex flex-wrap items-center gap-2">
           {batteryHref && (
